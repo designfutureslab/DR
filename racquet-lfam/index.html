@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Racquet print planner</title>
+<meta name="claude:search" content="A 3D planner for printing a large tennis racquet in segments on a robotic large-format printer. Set the overall size and where the frame is cut, then see each segment standing on the print bed, sliced along the racquet's centreline, with layer counts, print time, nozzle tilt and STL export. Looks like a court-blue 3D viewport beside a control panel and a parts table.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#ffffff,#0a1330);--ink:light-dark(#0c1a3a,#e9eefb);--mute:light-dark(#4d5b78,#9fb0d4);
+ --line:light-dark(#d9e0ee,#25355f);--panel:light-dark(#f3f6fc,#101c42);--court:#14408f;--court2:#2a66bf;
+ --ball:#dff04a;--warn:light-dark(#c7362a,#ff8270);--ok:light-dark(#1e6a3a,#8fe3ae);--btn:light-dark(#14408f,#2a66bf)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Barlow Semi Condensed",Barlow,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(28px,4vw,40px)}
+h2{font-size:20px;margin:0 0 10px}
+header{background:var(--court);color:#fff;padding:18px max(16px,3vw) 16px;display:flex;flex-wrap:wrap;gap:8px 24px;align-items:end;justify-content:space-between}
+header p{margin:4px 0 0;color:#cfe0ff;font-size:16px}
+#sum{font-family:"Barlow Semi Condensed",sans-serif;font-size:20px;display:flex;flex-wrap:wrap;gap:4px 18px}
+#sum b{color:var(--ball);font-weight:700}
+main{display:grid;grid-template-columns:minmax(0,1fr) 360px;align-items:start}
+@media(max-width:960px){main{grid-template-columns:minmax(0,1fr)}}
+#stage{position:relative;height:min(74vh,760px);min-height:420px;background:linear-gradient(#10357a,#14408f 60%,#1a4da0)}
+#stage canvas{display:block;width:100%;height:100%;touch-action:none}
+#views{position:absolute;left:12px;top:12px;display:flex;flex-wrap:wrap;gap:6px;z-index:2}
+#views button,.seg button{font:600 15px Barlow,sans-serif;min-height:44px;padding:0 14px;border-radius:22px;border:1px solid #ffffff55;background:#0d2b66cc;color:#fff;cursor:pointer}
+#views button[aria-pressed=true]{background:var(--ball);color:#0c1a3a;border-color:var(--ball)}
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#labels div{position:absolute;transform:translate(-50%,-100%);color:#fff;font:600 13px/1.25 Barlow,sans-serif;text-align:center;white-space:nowrap;text-shadow:0 1px 2px #0009}
+#labels div.bad{color:#ffd0c8}
+#labels div i{font-style:normal;display:block;font-weight:500;color:#d6e4ff}
+#labels.compact div i{display:none}
+#legend{position:absolute;right:12px;bottom:12px;color:#fff;font-size:13px;background:#0d2b66cc;padding:8px 10px;border-radius:8px;display:none}
+#legend .bar{height:10px;width:220px;border-radius:5px;background:linear-gradient(90deg,#3d7bff,#ffffff,#ff9a3d);margin:4px 0}
+#legend .ends{display:flex;justify-content:space-between;gap:10px}#legend p{margin:4px 0 0;color:#ffc2d6}
+#busy{position:absolute;right:12px;top:12px;color:#fff;font-size:14px;background:#0d2b66cc;padding:6px 10px;border-radius:8px;display:none}
+aside{background:var(--panel);border-left:1px solid var(--line);padding:16px;max-height:min(74vh,760px);min-height:420px;overflow:auto}
+@media(max-width:960px){aside{max-height:none;border-left:0;border-top:1px solid var(--line)}}
+fieldset{border:0;margin:0 0 18px;padding:0}
+legend{font:700 18px "Barlow Semi Condensed",sans-serif;margin-bottom:6px;padding:0}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:2px 10px;align-items:center;margin:6px 0}
+.row label{font-size:15px;color:var(--ink)}
+.row small{grid-column:1/-1;color:var(--mute);font-size:13px;line-height:1.3}
+.row input[type=range]{grid-column:1/-1;width:100%;accent-color:var(--court2);height:28px}
+input[type=number]{font:16px Barlow,sans-serif;width:92px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+input:focus-visible,button:focus-visible{outline:3px solid var(--ball);outline-offset:2px}
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.seg button{background:var(--bg);color:var(--ink);border:1px solid var(--line)}
+.seg button[aria-pressed=true]{background:var(--btn);color:#fff;border-color:var(--btn)}
+.stepper{display:flex;align-items:center;gap:8px}
+.stepper button{width:44px;height:44px;border-radius:22px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:700 20px Barlow,sans-serif;cursor:pointer}
+.stepper output{font:700 26px "Barlow Semi Condensed",sans-serif;min-width:2ch;text-align:center}
+.tools{display:flex;flex-wrap:wrap;gap:6px}
+.tools button,.dl{font:600 15px Barlow,sans-serif;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.dl.primary{background:var(--court);color:#fff;border-color:var(--court)}
+button:disabled{opacity:.45;cursor:default}
+section.parts{padding:20px max(16px,3vw) 28px}
+.parts-head{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin-bottom:10px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-weight:600;color:var(--mute);font-size:13px}
+th:first-child,td:first-child{text-align:left}
+td .sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;vertical-align:-1px;border:1px solid #0003}
+tr.flag td{background:light-dark(#fff1ee,#3a1720)}
+td.bad{color:var(--warn);font-weight:700}
+tfoot td{font-weight:700;border-bottom:0}
+td button{font:600 14px Barlow,sans-serif;min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+tbody tr:hover td{background:light-dark(#eef3ff,#16265a)}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px 28px;margin-top:18px;color:var(--mute);font-size:15px}
+.notes b{color:var(--ink)}
+#msg{color:var(--mute);font-size:14px;min-height:1.4em}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:9em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:8.5em;margin-inline-start:-9em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.stack tfoot tr{border:0}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Racquet print planner</h1>
+    <p>Set the scale and the cuts. Each segment stands on its cut face and is sliced along the frame's centreline.</p>
+  </div>
+  <div id="sum" aria-live="polite">Loading the 3D viewer…</div>
+</header>
+<main>
+  <div id="stage">
+    <div id="views" role="group" aria-label="View">
+      <button id="v-asm" aria-pressed="true">Assembled</button>
+      <button id="v-bed" aria-pressed="false">On the bed</button>
+      <button id="v-heat" aria-pressed="false">Layer height</button>
+    </div>
+    <div id="labels"></div>
+    <div id="busy">Rebuilding…</div>
+    <div id="legend"><div>Local layer height</div><div class="bar"></div><div class="ends"><span id="lg-lo"></span><span id="lg-hi"></span></div><p>Magenta: outside the bead limits</p></div>
+  </div>
+  <aside>
+    <fieldset>
+      <legend>Size</legend>
+      <div class="row"><label for="length">Overall length (mm)</label><input type="number" id="length" min="600" max="4000" step="10"><input type="range" id="length-r" min="600" max="4000" step="10" aria-label="Overall length"></div>
+      <div class="row"><label for="frameW">Frame width, face-on (mm)</label><input type="number" id="frameW" min="10" max="200" step="1"><small>Throat arms run 15% wider.</small></div>
+      <div class="row"><label for="frameD">Frame depth (mm)</label><input type="number" id="frameD" min="10" max="300" step="1"><small>±<span id="taperPct"></span>% variable beam, thinnest at the tip.</small></div>
+      <div class="row"><label for="gripG">Handle across flats (mm)</label><input type="number" id="gripG" min="10" max="300" step="1"></div>
+      <div class="tools"><button id="scaleLock" aria-pressed="true">Section scales with length: on</button></div>
+    </fieldset>
+    <fieldset>
+      <legend>Segments</legend>
+      <div class="row"><label>Head segments (handle and bridge are extra)</label>
+        <div class="stepper" style="grid-column:1/-1"><button id="nMinus" aria-label="Fewer head segments">−</button><output id="nHead"></output><button id="nPlus" aria-label="More head segments">+</button><span id="nNote" style="color:var(--mute);font-size:14px"></span></div></div>
+      <div class="seg" role="group" aria-label="Cut preset"><button id="p-tilt">Equal tilt</button><button id="p-len">Equal length</button></div>
+      <div id="cutRows"></div>
+      <div class="row"><label for="handleCut">Handle reaches up each throat arm (mm)</label><input type="number" id="handleCut" step="5"><input type="range" id="handleCut-r" step="5" aria-label="Handle cut"><small>Cut is square to the arm. Mirrored on both sides.</small></div>
+    </fieldset>
+    <fieldset>
+      <legend>Print (C.2)</legend>
+      <div class="row"><label for="layerH">Average layer height (mm)</label><input type="number" id="layerH" min="0.5" max="20" step="0.1"></div>
+      <div class="row"><label for="layerT">Time per layer (s)</label><input type="number" id="layerT" min="1" max="2000" step="1"></div>
+      <div class="row"><label for="maxTilt">Max layer tilt (°)</label><input type="number" id="maxTilt" min="0" max="90" step="1"></div>
+      <div class="row"><label for="minLH">Bead min layer height (mm)</label><input type="number" id="minLH" min="0" max="20" step="0.1"></div>
+      <div class="row"><label for="maxLH">Bead max layer height (mm)</label><input type="number" id="maxLH" min="0" max="20" step="0.1"></div>
+      <div class="row"><label for="maxHeight">Usable build height (mm)</label><input type="number" id="maxHeight" min="100" max="6000" step="10"><small>Placeholder until C.2's envelope is confirmed.</small></div>
+    </fieldset>
+    <div class="tools"><button id="undo">Undo</button><button id="redo">Redo</button><button id="reset">Reset</button></div>
+  </aside>
+</main>
+<section class="parts">
+  <div class="parts-head">
+    <h2>Segments, standing upright</h2>
+    <div class="tools"><button class="dl primary" id="dlZip" hidden>Download all (STL + layers)</button><button class="dl" id="dlCsv" hidden>Report CSV</button><button class="dl" id="copyCsv">Copy report</button></div>
+  </div>
+  <div class="scroll"><table class="stack" id="tbl">
+    <thead><tr><th>Segment</th><th>Along shape</th><th>Layers</th><th>Print time</th><th>Height on bed</th><th>Max tilt</th><th>Layer height</th><th>Stands on</th><th>STL</th></tr></thead>
+    <tbody></tbody><tfoot></tfoot>
+  </table></div>
+  <div id="msg" aria-live="polite"></div>
+  <div class="notes">
+    <p><b>Layers follow the racquet.</b> Each segment stands on one cut face. Layer planes stay square to the frame's centreline, spaced at the average height along it, so they fan slightly. They run thicker on the outside of a bend and thinner inside. Layers = length along the shape ÷ average height, rounded up. Time = layers × time per layer.</p>
+    <p><b>Tilt</b> is how far the last layer has rotated from the bed: the nozzle tilt the robot must reach. <b>Height on bed</b> is the upright bounding height. The handle is sliced flat, so its tilt is the overhang of the throat arms.</p>
+    <p><b>The bridge</b> drops in between the throat arms. It prints as a straight-ended blank, then is scribed to the arms. All segments are mirrored left and right. STLs are Z-up in mm, as assembled and as standing on the bed. Layer CSVs hold every layer plane's origin and normal.</p>
+  </div>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
+<script src="racquet-core.js"></script>
+<script>
+{
+const RC = window.RacquetCore, $ = id => document.getElementById(id);
+const PALETTE = ['#dff04a', '#7fd0ff', '#7ff0c0', '#c4b2ff', '#ffc285', '#ff9ec8', '#a8f0ff', '#f6e7a1'];
+const NUMS = ['length', 'frameW', 'frameD', 'gripG', 'handleCut', 'layerH', 'layerT', 'maxTilt', 'minLH', 'maxLH', 'maxHeight'];
+const MODEL_KEYS = ['length', 'frameW', 'frameD', 'gripG', 'handleCut'];
+let S = null, res = null, view = 'asm', scaleLock = true;
+const hist = [], fut = [];
+
+const fmtT = s => { const m = Math.round(s / 60); return Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' m'; };
+const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const defaults = () => JSON.parse(JSON.stringify(Object.assign({}, RC.DEFAULTS, { view: 'asm' })));
+
+function save() {
+  try { localStorage.setItem('racquet-planner-v1', JSON.stringify(S)); } catch (e) {}
+}
+function load(d) {
+  let st = null;
+  if (d && d.state) st = d.state;
+  if (!st) { try { st = JSON.parse(localStorage.getItem('racquet-planner-v1') || 'null'); } catch (e) {} }
+  return Object.assign(defaults(), st || {});
+}
+function push() { hist.push(JSON.stringify(S)); if (hist.length > 80) hist.shift(); fut.length = 0; }
+
+/* ---------- three.js ---------- */
+const stage = $('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+stage.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30, 1, 10, 100000);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x1a3a7a, 0.85));
+const sun = new THREE.DirectionalLight(0xffffff, 0.75); sun.position.set(-1, 1.6, 1.4); scene.add(sun);
+const fill = new THREE.DirectionalLight(0xbcd4ff, 0.3); fill.position.set(1.2, 0.3, -1); scene.add(fill);
+let root = new THREE.Group(); scene.add(root);
+let labelPts = [];
+
+function geomFrom(mesh, colorHex, heatMode, hAvg) {
+  const g = new THREE.Group();
+  const side = mesh.side != null ? mesh.side : mesh.indices.length;
+  const mk = (idx, flat) => {
+    const bg = new THREE.BufferGeometry();
+    bg.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
+    if (heatMode && mesh.heat) {
+      const c = new Float32Array(mesh.positions.length);
+      for (let i = 0; i < mesh.heat.length; i++) {
+        const lh = mesh.heat[i] * hAvg, t = Math.max(-1, Math.min(1, (mesh.heat[i] - 1) / heatRange));
+        let r, gg, b;
+        if (t < 0) { r = 1 + t * 0.76; gg = 1 + t * 0.52; b = 1; } else { r = 1; gg = 1 - t * 0.4; b = 1 - t * 0.76; }
+        if (lh < S.minLH || lh > S.maxLH) { r = 0.85; gg = 0.1; b = 0.35; }
+        c.set([r, gg, b], i * 3);
+      }
+      bg.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    }
+    bg.setIndex(new THREE.BufferAttribute(idx, 1));
+    let out = bg;
+    if (flat) { out = bg.toNonIndexed(); }
+    out.computeVertexNormals();
+    return out;
+  };
+  const mat = heatMode && mesh.heat
+    ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0 })
+    : new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.55, metalness: 0 });
+  g.add(new THREE.Mesh(mk(mesh.indices.subarray(0, side), false), mat));
+  if (side < mesh.indices.length) g.add(new THREE.Mesh(mk(mesh.indices.subarray(side), true), mat));
+  return g;
+}
+
+function colourFor(p, pairs) {
+  if (p.id === 'H') return '#eef1f6';
+  if (p.id === 'Y') return '#ff7f6b';
+  return PALETTE[pairs.indexOf(p.pair) % PALETTE.length];
+}
+
+// layer rings (every nth layer) in print pose
+function layerLines(p, every) {
+  const fr = RC.layerFrames(res, p), place = p.place(p.slotX), pts = [];
+  if (p.kind === 'handle') {
+    // slice the print-pose mesh with horizontal planes
+    const pos = p.printPose.positions, I = p.printPose.indices;
+    for (let L = every; L < p.layers; L += every) {
+      const y0 = L * p.hAvg;
+      for (let t = 0; t < I.length; t += 3) {
+        const v = [I[t], I[t + 1], I[t + 2]].map(i => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]]);
+        const d = v.map(q => q[1] - y0), cut = [];
+        for (let e = 0; e < 3; e++) { const a = d[e], b = d[(e + 1) % 3]; if ((a < 0) !== (b < 0)) { const s = a / (a - b), A = v[e], B = v[(e + 1) % 3]; cut.push([A[0] + (B[0] - A[0]) * s, y0, A[2] + (B[2] - A[2]) * s]); } }
+        if (cut.length === 2) pts.push(...cut[0], ...cut[1]);
+      }
+    }
+  } else {
+    for (let L = every; L < fr.length - 1; L += every) {
+      const f = fr[L], nx = -f.t[1], ny = f.t[0];
+      const sec = RC.sectionPts(f.W * 1.004 + 0.6, f.D * 1.004 + 0.6, f.r);
+      const ring = sec.map(([u, z]) => place(f.o[0] + nx * u, f.o[1] + ny * u, z));
+      for (let i = 0; i < ring.length; i++) pts.push(...ring[i], ...ring[(i + 1) % ring.length]);
+    }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x0c1a3a, transparent: true, opacity: 0.45 }));
+}
+
+function bedPlane(w, d) {
+  const g = new THREE.Group();
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ color: 0x2f6fc4, roughness: 0.9 }));
+  plane.rotation.x = -Math.PI / 2; plane.position.y = -0.5; g.add(plane);
+  const lines = [], hw = w / 2, hd = d / 2, m = 0.04 * Math.min(w, d);
+  const box = (x0, z0, x1, z1) => lines.push(x0, 0, z0, x1, 0, z0, x1, 0, z0, x1, 0, z1, x1, 0, z1, x0, 0, z1, x0, 0, z1, x0, 0, z0);
+  box(-hw + m, -hd + m, hw - m, hd - m);
+  lines.push(-hw + m, 0, 0, hw - m, 0, 0);
+  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
+  g.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 })));
+  return g;
+}
+
+let lastFitKey = '', heatRange = 0.1;
+function draw(fit) {
+  scene.remove(root); root.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+  root = new THREE.Group(); scene.add(root); labelPts = [];
+  const pairs = [...new Set(res.pieces.filter(p => p.kind === 'head').map(p => p.pair))];
+  const bed = view !== 'asm';
+  heatRange = Math.max(0.02, ...res.pieces.filter(p => !p.planar).map(p => Math.max(p.lhMax / p.hAvg - 1, 1 - p.lhMin / p.hAvg)));
+  let li = 0;
+  for (const p of res.pieces) {
+    const m = bed ? p.printPose : p.mesh;
+    const g = geomFrom(m, colourFor(p, pairs), view === 'heat', p.hAvg);
+    g.userData.id = p.id; root.add(g);
+    const b = RC.bounds(m.positions);
+    if (bed) {
+      if (view === 'bed') root.add(layerLines(p, 10));
+      labelPts.push({ id: p.id, p: [(b[0] + b[3]) / 2, b[4] + (li++ % 2 ? 0.1 : 0.02) * S.length, 0], txt: p.id, sub: [p.layers + ' layers', fmtT(p.time).replace(' 0', ' ').replace(' m', 'm').replace(' h ', 'h ') + ' · ' + p.tilt.toFixed(0) + '°'], bad: p.flags.length > 0 });
+    } else {
+      const c = p.kind === 'head' ? res.model.at((p.s0 + p.s1) / 2) : p.kind === 'yoke' ? res.yoke.pt(0.5) : { x: 0, y: res.model.yGrip * 0.5 };
+      const out = p.kind === 'head' ? 1 : 0, nx = p.kind === 'head' ? -c.ty : 0, ny = p.kind === 'head' ? c.tx : 0;
+      const off = 0.06 * S.length;
+      labelPts.push({ id: p.id, p: [c.x + nx * off * out + (p.kind === 'handle' ? 0.06 * S.length : 0), c.y + ny * off * out + (p.kind === 'yoke' ? -0.035 * S.length : 0), 0], txt: p.id, bad: p.flags.length > 0 });
+    }
+  }
+  if (bed) {
+    const w = res.layoutWidth + 0.3 * S.length, d = 0.45 * S.length;
+    const bp = bedPlane(w, d); bp.position.x = res.layoutWidth / 2; root.add(bp);
+  }
+  const key = view === 'asm' ? 'asm' : 'bed';
+  if (fit || key !== lastFitKey) { fitCamera(); lastFitKey = key; }
+  buildLabels();
+  $('legend').style.display = view === 'heat' ? 'block' : 'none';
+  $('lg-lo').textContent = (S.layerH * (1 - heatRange)).toFixed(2) + ' mm, inside of bends'; $('lg-hi').textContent = (S.layerH * (1 + heatRange)).toFixed(2) + ' mm';
+}
+
+function fitCamera() {
+  const box = new THREE.Box3().setFromObject(root), c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
+  const r = stage.clientWidth / Math.max(1, stage.clientHeight), fov = camera.fov * Math.PI / 180;
+  const dh = sz.y * 0.54 / Math.tan(fov / 2), dw = sz.x * 0.54 / Math.tan(fov / 2) / r;
+  const dist = Math.max(dh, dw) * 1.12 + sz.z;
+  const dir = view === 'asm' ? new THREE.Vector3(0.35, 0.18, 1) : new THREE.Vector3(0.12, 0.32, 1);
+  dir.normalize();
+  camera.position.copy(c).addScaledVector(dir, dist); controls.target.copy(c);
+  camera.near = dist / 100; camera.far = dist * 10; camera.updateProjectionMatrix(); controls.update();
+}
+
+const labelsEl = $('labels');
+function buildLabels() {
+  labelsEl.textContent = '';
+  for (const L of labelPts) {
+    const d = document.createElement('div'); d.className = L.bad ? 'bad' : '';
+    d.textContent = L.txt;
+    if (L.sub) for (const t of L.sub) { const i = document.createElement('i'); i.textContent = t; d.appendChild(i); }
+    L.el = d; labelsEl.appendChild(d);
+  }
+}
+const v3 = new THREE.Vector3();
+function placeLabels() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  labelsEl.classList.toggle('compact', w < 760);
+  for (const L of labelPts) {
+    v3.set(L.p[0], L.p[1], L.p[2]).project(camera);
+    const vis = v3.z < 1 && Math.abs(v3.x) < 1.1 && Math.abs(v3.y) < 1.1;
+    L.el.style.display = vis ? 'block' : 'none';
+    L.el.style.left = ((v3.x + 1) / 2 * w) + 'px'; L.el.style.top = ((1 - v3.y) / 2 * h) + 'px';
+  }
+}
+function resize() { const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix(); }
+const ro = new ResizeObserver(resize); ro.observe(stage);
+(function loop() { controls.update(); renderer.render(scene, camera); placeLabels(); requestAnimationFrame(loop); })();
+
+/* ---------- UI ---------- */
+function syncInputs() {
+  for (const k of NUMS) { const el = $(k); if (el && document.activeElement !== el) el.value = +(+S[k]).toFixed(k === 'layerH' || k === 'minLH' || k === 'maxLH' ? 2 : 0); }
+  $('length-r').value = S.length;
+  const hr = $('handleCut-r'); hr.min = Math.round(res.handleCutMin); hr.max = Math.round(res.model.S * 0.9); hr.value = S.handleCut;
+  $('handleCut').min = hr.min; $('handleCut').max = hr.max;
+  $('nHead').textContent = S.nHead;
+  $('nNote').textContent = S.nHead % 2 ? 'odd: a crown piece sits on the centreline' : 'even: a joint sits on the centreline at the top';
+  $('taperPct').textContent = Math.round(RC.DEFAULTS.beamTaper * 100);
+  $('scaleLock').setAttribute('aria-pressed', scaleLock); $('scaleLock').textContent = 'Section scales with length: ' + (scaleLock ? 'on' : 'off');
+  for (const v of ['asm', 'bed', 'heat']) $('v-' + v).setAttribute('aria-pressed', view === v);
+  $('undo').disabled = !hist.length; $('redo').disabled = !fut.length;
+}
+
+function cutRows() {
+  const box = $('cutRows'), m = RC.cutsPerSide(S.nHead), H = res.model.sHead;
+  if (box.children.length !== m) {
+    box.textContent = '';
+    for (let i = 0; i < m; i++) {
+      const r = document.createElement('div'); r.className = 'row';
+      r.innerHTML = '<label for="cut' + i + '"></label><output id="cutv' + i + '" style="text-align:right;font-weight:600"></output><input type="range" id="cut' + i + '" min="0.01" max="0.99" step="0.002"><small id="cuts' + i + '"></small>';
+      box.appendChild(r);
+      const el = r.querySelector('input');
+      el.addEventListener('pointerdown', () => push());
+      el.addEventListener('keydown', () => push());
+      el.addEventListener('input', () => {
+        const v = +el.value, lo = i ? S.cuts[i - 1] + 0.01 : 0.01, hi = i < m - 1 ? S.cuts[i + 1] - 0.01 : 0.99;
+        S.cuts[i] = Math.max(lo, Math.min(hi, v)); el.value = S.cuts[i]; schedule(false);
+      });
+    }
+  }
+  for (let i = 0; i < m; i++) {
+    const f = S.cuts[i], s = f * H, tilt = res.model.turnAt(s) * 180 / Math.PI;
+    const lbl = box.querySelector('label[for=cut' + i + ']');
+    lbl.textContent = (S.nHead % 2 && i === 0) ? 'Crown ends (each side)' : 'Cut ' + (i + 1) + ' (each side)';
+    $('cutv' + i).textContent = Math.round(s) + ' mm';
+    $('cuts' + i).textContent = 'from the top centre, along the frame. The frame has turned ' + tilt.toFixed(0) + '° by here.';
+    if (document.activeElement !== $('cut' + i)) $('cut' + i).value = f;
+  }
+}
+
+function table() {
+  const tb = $('tbl').tBodies[0], pairs = [...new Set(res.pieces.filter(p => p.kind === 'head').map(p => p.pair))];
+  const order = ['H', ...res.pieces.filter(p => p.kind === 'head').map(p => p.id), 'Y'];
+  tb.innerHTML = order.map(id => {
+    const p = res.pieces.find(q => q.id === id), f = new Set(p.flags);
+    const name = p.id === 'H' ? 'H handle' : p.id === 'Y' ? 'Y bridge (blank)' : p.label;
+    const stands = p.kind === 'handle' ? 'butt' : p.kind === 'yoke' ? (p.flip ? 'left end' : 'right end')
+      : p.side === 0 ? (p.flip ? 'left end' : 'right end') : (p.baseHi === (p.side > 0) ? 'lower end' : 'upper end');
+    return '<tr data-id="' + esc(p.id) + '" class="' + (p.flags.length ? 'flag' : '') + '">' +
+      '<td><span class="sw" style="background:' + colourFor(p, pairs) + '"></span>' + esc(name) + '</td>' +
+      '<td>' + Math.round(p.len) + ' mm</td><td>' + p.layers + '</td><td>' + fmtT(p.time) + '</td>' +
+      '<td class="' + (f.has('too tall') ? 'bad' : '') + '">' + Math.round(p.height) + ' mm</td>' +
+      '<td class="' + (f.has('tilt') || f.has('overhang') ? 'bad' : '') + '">' + p.tilt.toFixed(1) + '°' + (p.planar ? ' arms' : '') + '</td>' +
+      '<td class="' + (f.has('layer height') ? 'bad' : '') + '">' + (p.planar ? 'flat ' + p.hAvg.toFixed(2) : p.lhMin.toFixed(2) + '–' + p.lhMax.toFixed(2)) + ' mm</td>' +
+      '<td>' + (p.kind === 'handle' ? 'butt' : '<button data-flip="' + esc(p.id) + '" aria-label="Stand ' + esc(p.id) + ' on its other end">' + esc(stands) + ' ⇅</button>') + '</td>' +
+      '<td>' + (dl ? '<button data-stl="' + esc(p.id) + '">STL</button>' : '—') + '</td></tr>';
+  }).join('');
+  const longest = res.pieces.reduce((a, p) => p.time > a.time ? p : a, res.pieces[0]);
+  $('tbl').tFoot.innerHTML = '<tr><td>' + res.pieces.length + ' segments</td><td></td><td>' + res.totals.layers + '</td><td>' + fmtT(res.totals.time) + '</td><td colspan="5" style="text-align:left">Longest single print: ' + esc(longest.id) + ', ' + fmtT(longest.time) + '</td></tr>';
+  const flagged = res.pieces.filter(p => p.flags.length);
+  $('msg').textContent = flagged.length ? 'Outside your limits: ' + flagged.map(p => p.id + ' (' + p.flags.join(', ') + ')').join('; ') + '.' : 'All segments are inside the limits you set.';
+  $('sum').innerHTML = '<span><b>' + (S.length / 1000).toFixed(2) + ' m</b> long</span><span><b>' + res.pieces.length + '</b> segments</span><span><b>' + res.totals.layers.toLocaleString() + '</b> layers</span><span><b>' + fmtT(res.totals.time) + '</b> printing</span>';
+}
+
+let pend = 0, pendFit = false, pendModel = false;
+function schedule(modelChanged, fit) {
+  pendModel = pendModel || modelChanged; pendFit = pendFit || !!fit;
+  if (pend) return;
+  if (pendModel) $('busy').style.display = 'block';
+  pend = requestAnimationFrame(() => setTimeout(() => { pend = 0; rebuild(pendFit); pendFit = false; pendModel = false; $('busy').style.display = 'none'; }, 0));
+}
+function rebuild(fit) {
+  res = RC.build(S);
+  S.handleCut = res.P.handleCut; S.cuts = res.P.cuts.slice();
+  res.handleCutMin = (() => { const m = res.model, W = m.sec(m.S).W; return W / (2 * Math.sin(RC.REF.armHalf)) + 0.6 * W; })();
+  syncInputs(); cutRows(); table(); draw(fit); save();
+}
+
+for (const k of NUMS) {
+  const el = $(k); if (!el) continue;
+  el.addEventListener('focus', () => push());
+  el.addEventListener('change', () => {
+    let v = parseFloat(el.value); if (!isFinite(v)) { syncInputs(); return; }
+    v = Math.max(+el.min || -1e9, Math.min(+el.max || 1e9, v));
+    if (k === 'length' && scaleLock) { const f = v / S.length; for (const q of ['frameW', 'frameD', 'gripG', 'handleCut']) S[q] *= f; }
+    S[k] = v; schedule(MODEL_KEYS.includes(k), k === 'length');
+  });
+}
+$('length-r').addEventListener('pointerdown', () => push());
+$('length-r').addEventListener('change', e => { const v = +e.target.value; if (scaleLock) { const f = v / S.length; for (const q of ['frameW', 'frameD', 'gripG', 'handleCut']) S[q] *= f; } S.length = v; schedule(true, true); });
+$('length-r').addEventListener('input', e => { $('length').value = e.target.value; });
+$('handleCut-r').addEventListener('pointerdown', () => push());
+$('handleCut-r').addEventListener('input', e => { $('handleCut').value = e.target.value; });
+$('handleCut-r').addEventListener('change', e => { S.handleCut = +e.target.value; schedule(true); });
+$('scaleLock').addEventListener('click', () => { scaleLock = !scaleLock; syncInputs(); });
+const setN = n => { n = Math.max(2, Math.min(14, n)); if (n === S.nHead) return; push(); S.nHead = n; S.cuts = null; S.flips = {}; schedule(false); };
+$('nMinus').addEventListener('click', () => setN(S.nHead - 1));
+$('nPlus').addEventListener('click', () => setN(S.nHead + 1));
+$('p-tilt').addEventListener('click', () => { push(); S.cuts = RC.presetCuts(res.model, S.nHead, 'tilt'); schedule(false); });
+$('p-len').addEventListener('click', () => { push(); S.cuts = RC.presetCuts(res.model, S.nHead, 'length'); schedule(false); });
+for (const v of ['asm', 'bed', 'heat']) $('v-' + v).addEventListener('click', () => { view = v; S.view = v; syncInputs(); draw(false); save(); });
+$('undo').addEventListener('click', () => { if (!hist.length) return; fut.push(JSON.stringify(S)); S = JSON.parse(hist.pop()); schedule(true, false); });
+$('redo').addEventListener('click', () => { if (!fut.length) return; hist.push(JSON.stringify(S)); S = JSON.parse(fut.pop()); schedule(true, false); });
+$('reset').addEventListener('click', () => { push(); const v = S.view; S = defaults(); S.view = v; scaleLock = true; schedule(true, true); });
+$('tbl').addEventListener('click', e => {
+  const f = e.target.closest('[data-flip]'), s = e.target.closest('[data-stl]');
+  if (f) { push(); const id = f.dataset.flip; S.flips = Object.assign({}, S.flips, { [id]: !S.flips[id] }); schedule(false); }
+  if (s) saveStl(s.dataset.stl);
+});
+$('tbl').addEventListener('mouseover', e => {
+  const tr = e.target.closest('tr[data-id]'); const id = tr && tr.dataset.id;
+  root.children.forEach(g => { if (g.userData.id) g.children.forEach(m => { if (m.material && m.material.emissive) m.material.emissive.setHex(g.userData.id === id ? 0x334455 : 0); }); });
+});
+
+/* ---------- export ---------- */
+let dl = null;
+function csv() {
+  const rows = [['segment', 'along_shape_mm', 'layers', 'avg_layer_mm', 'print_time_s', 'print_time', 'height_on_bed_mm', 'max_tilt_deg', 'layer_min_mm', 'layer_max_mm', 'flags']];
+  for (const p of res.pieces) rows.push([p.id, p.len.toFixed(1), p.layers, p.hAvg.toFixed(3), Math.round(p.time), fmtT(p.time), p.height.toFixed(1), p.tilt.toFixed(1), p.lhMin.toFixed(2), p.lhMax.toFixed(2), p.flags.join(' / ')]);
+  rows.push(['TOTAL', '', res.totals.layers, '', Math.round(res.totals.time), fmtT(res.totals.time), '', '', '', '', '']);
+  return rows.map(r => r.join(',')).join('\n') + '\n';
+}
+function layerCsv(p) {
+  const place = p.place(p.slotX), out = ['layer,along_shape_mm,ox,oy,oz,nx,ny,nz'];
+  RC.layerFrames(res, p).forEach((f, i) => {
+    const o = RC.toZup(...place(...f.o)), a = place(0, 0, 0), b = place(...f.n), n = RC.toZup(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    out.push([i, f.s.toFixed(2), ...o.map(v => v.toFixed(3)), ...n.map(v => v.toFixed(5))].join(','));
+  });
+  return out.join('\n') + '\n';
+}
+const tag = () => (S.length / 1000).toFixed(2).replace('.', 'p') + 'm_' + S.nHead + 'head';
+async function saveFile(name, data) {
+  if (!dl) return;
+  try { await dl.save({ filename: name, data }); $('msg').textContent = 'Saved ' + name + '.'; }
+  catch (e) { $('msg').textContent = e && e.code === 'declined' ? 'Download cancelled.' : 'Could not save ' + name + (e && e.code ? ' (' + e.code + ')' : '') + '.'; }
+}
+function saveStl(id) {
+  const p = res.pieces.find(q => q.id === id);
+  saveFile('racquet_' + tag() + '_' + id + '_on_bed.stl', new Blob([RC.stlBinary([p.printPose])]));
+}
+$('dlCsv').addEventListener('click', () => saveFile('racquet_' + tag() + '_report.csv', csv()));
+$('copyCsv').addEventListener('click', async () => { try { await navigator.clipboard.writeText(csv()); $('msg').textContent = 'Report copied.'; } catch (e) { $('msg').textContent = 'Copy was blocked by the browser.'; } });
+$('dlZip').addEventListener('click', () => {
+  const files = {}, enc = s => fflate.strToU8(s);
+  files['assembly/racquet_assembled.stl'] = RC.stlBinary(res.pieces.map(p => p.mesh));
+  for (const p of res.pieces) {
+    files['assembly/' + p.id + '.stl'] = RC.stlBinary([p.mesh]);
+    files['on_bed/' + p.id + '_on_bed.stl'] = RC.stlBinary([p.printPose]);
+    files['layers/' + p.id + '_layers.csv'] = enc(layerCsv(p));
+  }
+  files['report.csv'] = enc(csv());
+  files['settings.json'] = enc(JSON.stringify(Object.assign({}, S, { view: undefined }), null, 2));
+  const zip = fflate.zipSync(files, { level: 6 });
+  saveFile('racquet_' + tag() + '.zip', new Blob([zip]));
+});
+
+function start(d) {
+  S = load(d); view = S.view || 'asm';
+  rebuild(true);
+  window.claude?.hot?.snapshot?.(() => ({ state: S }));
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+(async () => {
+  try { dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null; } catch (e) { dl = null; }
+  if (dl) { $('dlZip').hidden = false; $('dlCsv').hidden = false; table(); }
+})();
+}
+</script>
+</body>
+</html>
