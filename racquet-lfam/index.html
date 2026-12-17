@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Racquet print planner</title>
-<meta name="claude:search" content="A 3D planner for printing a large tennis racquet in segments on a robotic large-format printer. Pick a squared tour-style or classic oval head, set the overall size, head width and where the frame is cut, then see each segment standing on the print bed, sliced along the racquet's centreline, with layer counts, print time, nozzle tilt and STL export. Looks like a court-blue 3D viewport beside a control panel and a parts table.">
+<meta name="claude:search" content="A 3D planner for printing a large tennis racquet in segments on a robotic large-format printer. Pick a squared tour-style or classic oval head, set the overall size, head width and where the frame is cut, then see each segment standing on the print bed, sliced along the racquet's centreline, with layer counts, print time, nozzle tilt, material weight, masterbatch quantity and STL export. Looks like a court-blue 3D viewport beside a control panel and a parts table.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <style>
@@ -75,6 +75,11 @@ tbody tr:hover td{background:light-dark(#eef3ff,#16265a)}
 .notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px 28px;margin-top:18px;color:var(--mute);font-size:15px}
 .notes b{color:var(--ink)}
 #msg{color:var(--mute);font-size:14px;min-height:1.4em}
+section.mat{padding:22px max(16px,3vw) 6px;border-bottom:1px solid var(--line)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px 28px}
+.figs b{display:block;font:700 clamp(30px,4vw,44px)/1.05 "Barlow Semi Condensed",sans-serif;color:var(--btn)}
+.figs span{color:var(--mute);font-size:15px}
+#matNote{color:var(--mute);font-size:14px;margin:12px 0}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:9em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:8.5em;margin-inline-start:-9em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.stack tfoot tr{border:0}}
 </style>
@@ -123,28 +128,47 @@ tbody tr:hover td{background:light-dark(#eef3ff,#16265a)}
     <fieldset>
       <legend>Print (C.2)</legend>
       <div class="row"><label for="layerH">Average layer height (mm)</label><input type="number" id="layerH" min="0.5" max="20" step="0.1"></div>
+      <div class="row"><label for="beadW">Bead width (mm)</label><input type="number" id="beadW" min="1" max="100" step="0.5"></div>
+      <div class="row"><label for="walls">Walls (beads side by side)</label><input type="number" id="walls" min="1" max="10" step="1"><small>Bead height is the layer height.</small></div>
       <div class="row"><label for="layerT">Time per layer (s)</label><input type="number" id="layerT" min="1" max="2000" step="1"></div>
       <div class="row"><label for="maxTilt">Max layer tilt (°)</label><input type="number" id="maxTilt" min="0" max="90" step="1"></div>
       <div class="row"><label for="minLH">Bead min layer height (mm)</label><input type="number" id="minLH" min="0" max="20" step="0.1"></div>
       <div class="row"><label for="maxLH">Bead max layer height (mm)</label><input type="number" id="maxLH" min="0" max="20" step="0.1"></div>
       <div class="row"><label for="maxHeight">Usable build height (mm)</label><input type="number" id="maxHeight" min="100" max="6000" step="10"><small>Placeholder until C.2's envelope is confirmed.</small></div>
     </fieldset>
+    <fieldset>
+      <legend>Material</legend>
+      <div class="row"><label for="density">Density (g/cm³)</label><input type="number" id="density" min="0.5" max="3" step="0.01"><small>About 0.92 for an LDPE-rich blend. Confirm for the actual pellet.</small></div>
+      <div class="row"><label for="mbPct">Masterbatch (% of blend)</label><input type="number" id="mbPct" min="0" max="20" step="0.1"></div>
+      <div class="row"><label for="wastePct">Purge and waste allowance (%)</label><input type="number" id="wastePct" min="0" max="200" step="1"><small>On top of the printed parts. Each print needs its own start-up purge.</small></div>
+    </fieldset>
     <div class="tools"><button id="undo">Undo</button><button id="redo">Redo</button><button id="reset">Reset</button></div>
   </aside>
 </main>
+<section class="mat" aria-labelledby="matH">
+  <h2 id="matH">Material</h2>
+  <div class="figs">
+    <div><b id="m-net"></b><span>printed parts</span></div>
+    <div><b id="m-order"></b><span>to order, with <span id="m-waste"></span>% for purge and waste</span></div>
+    <div><b id="m-base"></b><span>base pellet</span></div>
+    <div><b id="m-mb"></b><span>masterbatch at <span id="m-pct"></span>% of the blend</span></div>
+  </div>
+  <p id="matNote"></p>
+</section>
 <section class="parts">
   <div class="parts-head">
     <h2>Segments, standing upright</h2>
     <div class="tools"><button class="dl primary" id="dlZip" hidden>Download all (STL + layers)</button><button class="dl" id="dlCsv" hidden>Report CSV</button><button class="dl" id="copyCsv">Copy report</button></div>
   </div>
   <div class="scroll"><table class="stack" id="tbl">
-    <thead><tr><th>Segment</th><th>Along shape</th><th>Layers</th><th>Print time</th><th>Height on bed</th><th>Max tilt</th><th>Layer height</th><th>Stands on</th><th>STL</th></tr></thead>
+    <thead><tr><th>Segment</th><th>Along shape</th><th>Layers</th><th>Print time</th><th>Mass</th><th>Height on bed</th><th>Max tilt</th><th>Layer height</th><th>Stands on</th><th>STL</th></tr></thead>
     <tbody></tbody><tfoot></tfoot>
   </table></div>
   <div id="msg" aria-live="polite"></div>
   <div class="notes">
     <p><b>Layers follow the racquet.</b> Each segment stands on one cut face. Layer planes stay square to the frame's centreline, spaced at the average height along it, so they fan slightly. They run thicker on the outside of a bend and thinner inside. Layers = length along the shape ÷ average height, rounded up. Time = layers × time per layer.</p>
     <p><b>Tilt</b> is how far the last layer has rotated from the bed: the nozzle tilt the robot must reach. <b>Height on bed</b> is the upright bounding height. The handle is sliced flat, so its tilt is the overhang of the throat arms.</p>
+    <p><b>Mass</b> is the printed shell: walls × bead width thick, following the frame's section, times density. Segment ends are left open, and the internal connector parts aren't included. Masterbatch is a share of everything ordered, purge included.</p>
     <p><b>The bridge</b> drops in between the throat arms. It prints as a straight-ended blank, then is scribed to the arms. All segments are mirrored left and right. STLs are Z-up in mm, as assembled and as standing on the bed. Layer CSVs hold every layer plane's origin and normal.</p>
   </div>
 </section>
@@ -157,11 +181,13 @@ tbody tr:hover td{background:light-dark(#eef3ff,#16265a)}
 {
 const RC = window.RacquetCore, $ = id => document.getElementById(id);
 const PALETTE = ['#dff04a', '#7fd0ff', '#7ff0c0', '#c4b2ff', '#ffc285', '#ff9ec8', '#a8f0ff', '#f6e7a1'];
-const NUMS = ['length', 'frameW', 'frameD', 'gripG', 'handleCut', 'layerH', 'layerT', 'maxTilt', 'minLH', 'maxLH', 'maxHeight'];
+const NUMS = ['length', 'frameW', 'frameD', 'gripG', 'handleCut', 'layerH', 'layerT', 'maxTilt', 'minLH', 'maxLH', 'maxHeight', 'beadW', 'walls', 'density', 'mbPct', 'wastePct'];
+const DEC = { layerH: 2, minLH: 2, maxLH: 2, density: 3, mbPct: 1, beadW: 1 };
 const MODEL_KEYS = ['length', 'frameW', 'frameD', 'gripG', 'handleCut'];
 let S = null, res = null, view = 'asm', scaleLock = true;
 const hist = [], fut = [];
 
+const fmtKg = v => v < 1 ? Math.round(v * 1000) + ' g' : v.toFixed(v < 10 ? 2 : 1) + ' kg';
 const fmtT = s => { const m = Math.round(s / 60); return Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' m'; };
 const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const defaults = () => JSON.parse(JSON.stringify(Object.assign({}, RC.DEFAULTS, { view: 'asm' })));
@@ -342,7 +368,7 @@ const ro = new ResizeObserver(resize); ro.observe(stage);
 
 /* ---------- UI ---------- */
 function syncInputs() {
-  for (const k of NUMS) { const el = $(k); if (el && document.activeElement !== el) el.value = +(+S[k]).toFixed(k === 'layerH' || k === 'minLH' || k === 'maxLH' ? 2 : 0); }
+  for (const k of NUMS) { const el = $(k); if (el && document.activeElement !== el) el.value = +(+S[k]).toFixed(DEC[k] || 0); }
   $('length-r').value = S.length;
   const hr = $('handleCut-r'); hr.min = Math.round(res.handleCutMin); hr.max = Math.round(res.model.S * 0.9); hr.value = S.handleCut;
   $('handleCut').min = hr.min; $('handleCut').max = hr.max;
@@ -400,7 +426,7 @@ function table() {
       : p.side === 0 ? (p.flip ? 'left end' : 'right end') : (p.baseHi === (p.side > 0) ? 'lower end' : 'upper end');
     return '<tr data-id="' + esc(p.id) + '" class="' + (p.flags.length ? 'flag' : '') + '">' +
       '<td><span class="sw" style="background:' + colourFor(p, pairs) + '"></span>' + esc(name) + '</td>' +
-      '<td>' + Math.round(p.len) + ' mm</td><td>' + p.layers + '</td><td>' + fmtT(p.time) + '</td>' +
+      '<td>' + Math.round(p.len) + ' mm</td><td>' + p.layers + '</td><td>' + fmtT(p.time) + '</td><td>' + fmtKg(p.mass) + '</td>' +
       '<td class="' + (f.has('too tall') ? 'bad' : '') + '">' + Math.round(p.height) + ' mm</td>' +
       '<td class="' + (f.has('tilt') || f.has('overhang') ? 'bad' : '') + '">' + p.tilt.toFixed(1) + '°' + (p.planar ? ' arms' : '') + '</td>' +
       '<td class="' + (f.has('layer height') ? 'bad' : '') + '">' + (p.planar ? 'flat ' + p.hAvg.toFixed(2) : p.lhMin.toFixed(2) + '–' + p.lhMax.toFixed(2)) + ' mm</td>' +
@@ -408,10 +434,14 @@ function table() {
       '<td>' + (dl ? '<button data-stl="' + esc(p.id) + '">STL</button>' : '—') + '</td></tr>';
   }).join('');
   const longest = res.pieces.reduce((a, p) => p.time > a.time ? p : a, res.pieces[0]);
-  $('tbl').tFoot.innerHTML = '<tr><td>' + res.pieces.length + ' segments</td><td></td><td>' + res.totals.layers + '</td><td>' + fmtT(res.totals.time) + '</td><td colspan="5" style="text-align:left">Longest single print: ' + esc(longest.id) + ', ' + fmtT(longest.time) + '</td></tr>';
+  $('tbl').tFoot.innerHTML = '<tr><td>' + res.pieces.length + ' segments</td><td></td><td>' + res.totals.layers + '</td><td>' + fmtT(res.totals.time) + '</td><td>' + fmtKg(res.totals.mass) + '</td><td colspan="5" style="text-align:left">Longest single print: ' + esc(longest.id) + ', ' + fmtT(longest.time) + '</td></tr>';
   const flagged = res.pieces.filter(p => p.flags.length);
   $('msg').textContent = flagged.length ? 'Outside your limits: ' + flagged.map(p => p.id + ' (' + p.flags.join(', ') + ')').join('; ') + '.' : 'All segments are inside the limits you set.';
-  $('sum').innerHTML = '<span><b>' + (S.length / 1000).toFixed(2) + ' m</b> long</span><span><b>' + Math.round(res.headWidth) + ' mm</b> head</span><span><b>' + res.pieces.length + '</b> segments</span><span><b>' + res.totals.layers.toLocaleString() + '</b> layers</span><span><b>' + fmtT(res.totals.time) + '</b> printing</span>';
+  $('sum').innerHTML = '<span><b>' + (S.length / 1000).toFixed(2) + ' m</b> long</span><span><b>' + Math.round(res.headWidth) + ' mm</b> head</span><span><b>' + res.pieces.length + '</b> segments</span><span><b>' + res.totals.layers.toLocaleString() + '</b> layers</span><span><b>' + fmtT(res.totals.time) + '</b> printing</span><span><b>' + fmtKg(res.material.order) + '</b> material</span>';
+  const M = res.material;
+  $('m-net').textContent = fmtKg(M.net); $('m-order').textContent = fmtKg(M.order); $('m-base').textContent = fmtKg(M.base); $('m-mb').textContent = fmtKg(M.masterbatch);
+  $('m-waste').textContent = +(+S.wastePct).toFixed(1); $('m-pct').textContent = +(+S.mbPct).toFixed(1);
+  $('matNote').textContent = 'Shell of ' + res.P.walls + ' × ' + +(+res.P.beadW).toFixed(1) + ' mm bead' + (res.P.walls > 1 ? 's' : '') + ' at ' + +(+S.layerH).toFixed(2) + ' mm layers, ' + +(+S.density).toFixed(3) + ' g/cm³. At ' + S.layerT + ' s a layer that is ' + M.rate.toFixed(2) + ' kg/h of deposition on average.';
 }
 
 let pend = 0, pendFit = false, pendModel = false;
@@ -470,9 +500,13 @@ $('tbl').addEventListener('mouseover', e => {
 /* ---------- export ---------- */
 let dl = null;
 function csv() {
-  const rows = [['segment', 'along_shape_mm', 'layers', 'avg_layer_mm', 'print_time_s', 'print_time', 'height_on_bed_mm', 'max_tilt_deg', 'layer_min_mm', 'layer_max_mm', 'flags']];
-  for (const p of res.pieces) rows.push([p.id, p.len.toFixed(1), p.layers, p.hAvg.toFixed(3), Math.round(p.time), fmtT(p.time), p.height.toFixed(1), p.tilt.toFixed(1), p.lhMin.toFixed(2), p.lhMax.toFixed(2), p.flags.join(' / ')]);
-  rows.push(['TOTAL', '', res.totals.layers, '', Math.round(res.totals.time), fmtT(res.totals.time), '', '', '', '', '']);
+  const rows = [['segment', 'along_shape_mm', 'layers', 'avg_layer_mm', 'print_time_s', 'print_time', 'mass_kg', 'height_on_bed_mm', 'max_tilt_deg', 'layer_min_mm', 'layer_max_mm', 'flags']];
+  for (const p of res.pieces) rows.push([p.id, p.len.toFixed(1), p.layers, p.hAvg.toFixed(3), Math.round(p.time), fmtT(p.time), p.mass.toFixed(3), p.height.toFixed(1), p.tilt.toFixed(1), p.lhMin.toFixed(2), p.lhMax.toFixed(2), p.flags.join(' / ')]);
+  rows.push(['TOTAL', '', res.totals.layers, '', Math.round(res.totals.time), fmtT(res.totals.time), res.totals.mass.toFixed(3), '', '', '', '', '']);
+  const M = res.material;
+  rows.push([], ['material', 'kg'], ['printed parts', M.net.toFixed(3)], ['to order incl ' + S.wastePct + '% purge and waste', M.order.toFixed(3)],
+    ['base pellet', M.base.toFixed(3)], ['masterbatch at ' + S.mbPct + '% of blend', M.masterbatch.toFixed(3)],
+    ['bead', res.P.walls + ' x ' + res.P.beadW + ' mm at ' + S.layerH + ' mm layers'], ['density g/cm3', S.density]);
   return rows.map(r => r.join(',')).join('\n') + '\n';
 }
 function layerCsv(p) {

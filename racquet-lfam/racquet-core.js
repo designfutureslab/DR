@@ -46,6 +46,11 @@ const DEFAULTS = {
   maxTilt: 45,      // flag pieces whose layers tilt more than this from the bed
   minLH: 2, maxLH: 4.5,   // bead-profile layer height limits
   maxHeight: 1500,  // C.2 usable build height (placeholder, set to the real cell)
+  beadW: 12,        // bead width (bead height = layer height)
+  walls: 1,         // beads side by side in the wall
+  density: 0.92,    // g/cm3, mostly-LDPE blend (placeholder until confirmed)
+  mbPct: 2,         // masterbatch, % of the total blend
+  wastePct: 15,     // purge, start-up and offcut allowance, % on top of the printed parts
   flips: {}         // piece id -> true: stand it on its other end
 };
 
@@ -488,6 +493,67 @@ function bounds(p) {
   return b;
 }
 
+/* ---------- material: shell of `walls` beads following the section ---------- */
+const rrArea = (W, D, r) => W * D - (4 - Math.PI) * r * r;
+function shellArea(W, D, r, t) {           // rounded-rectangle section minus its inset by t
+  const A = rrArea(W, D, r);
+  if (2 * t >= Math.min(W, D)) return A;   // walls meet: prints solid
+  return A - rrArea(W - 2 * t, D - 2 * t, Math.max(r - t, 0));
+}
+function sweptShellVolume(model, s0, s1, t) {  // Pappus: the section is symmetric about the centreline
+  const n = Math.max(8, Math.ceil((s1 - s0) / 5)); let v = 0;
+  for (let i = 0; i < n; i++) { const c = model.at(lerp(s0, s1, (i + 0.5) / n)); v += shellArea(c.W, c.D, c.r, t); }
+  return v * (s1 - s0) / n;
+}
+/* planar slices of a closed mesh at y = y0 + i*dy: per level, the loops' areas and perimeters */
+function sliceLoops(mesh, y0, dy, nLev) {
+  const p = mesh.positions, I = mesh.indices, nv = p.length / 3;
+  const segs = Array.from({ length: nLev }, () => []);
+  for (let t = 0; t < I.length; t += 3) {
+    const ia = I[t], ib = I[t + 1], ic = I[t + 2];
+    const ya = p[ia * 3 + 1], yb = p[ib * 3 + 1], yc = p[ic * 3 + 1];
+    const lo = Math.max(0, Math.ceil((Math.min(ya, yb, yc) - y0) / dy)), hi = Math.min(nLev - 1, Math.floor((Math.max(ya, yb, yc) - y0) / dy));
+    if (hi < lo) continue;
+    const ax = p[ia * 3], az = p[ia * 3 + 2], bx = p[ib * 3], bz = p[ib * 3 + 2], cx = p[ic * 3], cz = p[ic * 3 + 2];
+    // triangle normal (x and z parts) to orient the cut so the solid lies on one consistent side
+    const ux = bx - ax, uy = yb - ya, uz = bz - az, wx = cx - ax, wy = yc - ya, wz = cz - az;
+    const nx = uy * wz - uz * wy, nz = ux * wy - uy * wx;
+    const V = [[ia, ax, ya, az], [ib, bx, yb, bz], [ic, cx, yc, cz]];
+    for (let L = lo; L <= hi; L++) {
+      const y = y0 + L * dy, cut = [];
+      for (let e = 0; e < 3; e++) {
+        const A = V[e], B = V[(e + 1) % 3], da = A[2] - y, db = B[2] - y;
+        if ((da < 0) === (db < 0)) continue;
+        const f = da / (da - db);
+        cut.push([A[1] + (B[1] - A[1]) * f, A[3] + (B[3] - A[3]) * f, Math.min(A[0], B[0]) * nv + Math.max(A[0], B[0])]);
+      }
+      if (cut.length !== 2) continue;
+      let [P1, P2] = cut;
+      if ((P2[0] - P1[0]) * -nz + (P2[1] - P1[1]) * nx < 0) [P1, P2] = [P2, P1];
+      segs[L].push(P1, P2);
+    }
+  }
+  return segs.map(list => {             // join segments that share a mesh edge into loops
+    const parent = new Map(), find = k => { let r = k; while (parent.get(r) !== r) r = parent.get(r); let q = k; while (parent.get(q) !== r) { const n = parent.get(q); parent.set(q, r); q = n; } return r; };
+    for (let i = 0; i < list.length; i += 2) {
+      for (const k of [list[i][2], list[i + 1][2]]) if (!parent.has(k)) parent.set(k, k);
+      const a = find(list[i][2]), b = find(list[i + 1][2]); if (a !== b) parent.set(a, b);
+    }
+    const loops = new Map();
+    for (let i = 0; i < list.length; i += 2) {
+      const a = list[i], b = list[i + 1], r = find(a[2]);
+      const l = loops.get(r) || { A: 0, P: 0 }; l.A += (a[0] * b[1] - b[0] * a[1]) / 2; l.P += Math.hypot(b[0] - a[0], b[1] - a[1]); loops.set(r, l);
+    }
+    return [...loops.values()].map(l => ({ A: Math.abs(l.A), P: l.P }));
+  });
+}
+function planarShellVolume(mesh, layers, h, t) {
+  let v = 0;
+  for (const loops of sliceLoops(mesh, h / 2, h, layers))
+    for (const { A, P } of loops) v += (P > 0 && t < 2 * A / P) ? Math.min(A, P * t - Math.PI * t * t) : A;   // Steiner inset; solid once the walls meet
+  return v * h;
+}
+
 /* ---------- layer analysis for a piece sliced along a centreline ---------- */
 function analyseCurved(len, frames, P) {
   // frames(f) -> {th, k, W} for f in [0,1] measured from the base end
@@ -524,12 +590,16 @@ function build(input) {
   const key = [P.style, P.headWidth, P.length, P.frameW, P.frameD, P.gripG, P.beamTaper, P.corner, P.handleCut].join('|');
   if (cache.key !== key) { cache.key = key; cache.handle = handleGeom(model); }
   const hg = cache.handle;
+  P.beadW = clamp(+P.beadW || DEFAULTS.beadW, 0.5, 200); P.walls = clamp(Math.round(+P.walls || 1), 1, 20);
+  const tWall = P.beadW * P.walls;
   {
     const layers = Math.max(1, Math.ceil(hg.height / P.layerH - 1e-9));
+    const vkey = key + '|' + layers + '|' + tWall;
+    if (cache.vkey !== vkey) { cache.vkey = vkey; cache.hvol = planarShellVolume(hg.mesh, layers, hg.height / layers, tWall); }
     const armTilt = Math.abs(Math.atan2(hg.cut.tx, -hg.cut.ty)) / DEG;
     pieces.push({ id: 'H', label: 'H handle', pair: 'H', kind: 'handle', side: 0, mesh: hg.mesh,
       len: hg.height, layers, hAvg: hg.height / layers, tilt: armTilt, lhMin: P.layerH, lhMax: P.layerH,
-      time: layers * P.layerT, planar: true,
+      time: layers * P.layerT, planar: true, vol: cache.hvol,
       place: (ox) => placeFn(0, 0, 0, ox, 0, 0) });
   }
 
@@ -546,7 +616,7 @@ function build(input) {
     const tin = [cb.tx * sgn, cb.ty * sgn];
     const ang = Math.PI / 2 - Math.atan2(tin[1], tin[0]);
     const mesh = sweepArch(model, hp.s0, hp.s1);
-    pieces.push(Object.assign(hp, A, { kind: 'head', mesh, len, baseHi, flip, base: sb, far: sf,
+    pieces.push(Object.assign(hp, A, { kind: 'head', mesh, len, baseHi, flip, base: sb, far: sf, vol: sweptShellVolume(model, hp.s0, hp.s1, tWall),
       place: (ox) => placeFn(cb.x, cb.y, ang, ox, 0, 0) }));
   }
 
@@ -561,7 +631,7 @@ function build(input) {
     const frames = f => { const t = flip ? f : 1 - f, p = yg.pt(t); return { th: Math.atan2(p.ty, p.tx), k: kY, W: yg.W }; };
     const A = analyseCurved(yg.length, frames, P);
     pieces.push(Object.assign({ id: 'Y', label: 'Y bridge', pair: 'Y', kind: 'yoke', side: 0, mesh: fit, printMesh: blank,
-      len: yg.length, flip, place: (ox) => placeFn(c.x, c.y, ang, ox, 0, 0) }, A));
+      len: yg.length, flip, vol: shellArea(yg.W, yg.D, yg.r, tWall) * yg.length, place: (ox) => placeFn(c.x, c.y, ang, ox, 0, 0) }, A));
   }
 
   // print-pose layout: pieces standing on the bed in a row (x), bed plane y = 0
@@ -586,8 +656,12 @@ function build(input) {
     if (!p.planar && (p.lhMin < P.minLH - 1e-6 || p.lhMax > P.maxLH + 1e-6)) p.flags.push('layer height');
     if (p.height > P.maxHeight + 1e-6) p.flags.push('too tall');
   }
-  const totals = { pieces: pieces.length, layers: pieces.reduce((a, p) => a + p.layers, 0), time: pieces.reduce((a, p) => a + p.time, 0) };
-  return { P, model, pieces, totals, yoke: yg, handle: hg, layoutWidth: ox - gap, handleCutMin: hcMin,
+  for (const p of pieces) p.mass = p.vol * P.density / 1e6;              // mm3 x g/cm3 -> kg
+  const totals = { pieces: pieces.length, layers: pieces.reduce((a, p) => a + p.layers, 0), time: pieces.reduce((a, p) => a + p.time, 0),
+    mass: pieces.reduce((a, p) => a + p.mass, 0) };
+  const toOrder = totals.mass * (1 + P.wastePct / 100), mb = toOrder * P.mbPct / 100;
+  const material = { net: totals.mass, order: toOrder, masterbatch: mb, base: toOrder - mb, rate: totals.time > 0 ? totals.mass / (totals.time / 3600) : 0, wall: tWall };
+  return { P, model, pieces, totals, material, yoke: yg, handle: hg, layoutWidth: ox - gap, handleCutMin: hcMin,
     headWidth: model.headWidth, headWidthNatural: model.headWidthNatural, aspect: model.aspect };
 }
 
@@ -634,6 +708,6 @@ function stlBinary(meshes) {
 }
 
 const api = { DEFAULTS, REF, STYLES, build, presetCuts, cutsPerSide, makeModel, layerFrames, stlBinary, toZup,
-  meshVolume, edgeCheck, transformMesh, bounds, sectionPts };
+  meshVolume, edgeCheck, transformMesh, bounds, sectionPts, shellArea, planarShellVolume };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RacquetCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
