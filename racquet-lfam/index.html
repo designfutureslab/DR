@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Racquet print planner</title>
-<meta name="claude:search" content="A 3D planner for printing a large tennis racquet in segments on a robotic large-format printer. Set the overall size and where the frame is cut, then see each segment standing on the print bed, sliced along the racquet's centreline, with layer counts, print time, nozzle tilt and STL export. Looks like a court-blue 3D viewport beside a control panel and a parts table.">
+<meta name="claude:search" content="A 3D planner for printing a large tennis racquet in segments on a robotic large-format printer. Pick a squared tour-style or classic oval head, set the overall size, head width and where the frame is cut, then see each segment standing on the print bed, sliced along the racquet's centreline, with layer counts, print time, nozzle tilt and STL export. Looks like a court-blue 3D viewport beside a control panel and a parts table.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <style>
@@ -102,11 +102,15 @@ tbody tr:hover td{background:light-dark(#eef3ff,#16265a)}
   <aside>
     <fieldset>
       <legend>Size</legend>
+      <div class="row"><label>Head shape</label>
+        <div class="seg" role="group" aria-label="Head shape" style="grid-column:1/-1;margin:0"><button id="st-square">Squared tour</button><button id="st-oval">Classic oval</button></div>
+        <small id="styleNote"></small></div>
       <div class="row"><label for="length">Overall length (mm)</label><input type="number" id="length" min="600" max="4000" step="10"><input type="range" id="length-r" min="600" max="4000" step="10" aria-label="Overall length"></div>
+      <div class="row"><label for="headWidth">Head width, outside (mm)</label><input type="number" id="headWidth" min="300" max="4000" step="5"><small id="hwNote"></small></div>
       <div class="row"><label for="frameW">Frame width, face-on (mm)</label><input type="number" id="frameW" min="10" max="200" step="1"><small>Throat arms run 15% wider.</small></div>
-      <div class="row"><label for="frameD">Frame depth (mm)</label><input type="number" id="frameD" min="10" max="300" step="1"><small>±<span id="taperPct"></span>% variable beam, thinnest at the tip.</small></div>
+      <div class="row"><label for="frameD">Frame depth (mm)</label><input type="number" id="frameD" min="10" max="300" step="1"><small id="beamNote"></small></div>
       <div class="row"><label for="gripG">Handle across flats (mm)</label><input type="number" id="gripG" min="10" max="300" step="1"></div>
-      <div class="tools"><button id="scaleLock" aria-pressed="true">Section scales with length: on</button></div>
+      <div class="tools"><button id="hwLock" aria-pressed="true">Head width follows length: on</button><button id="scaleLock" aria-pressed="true">Section scales with length: on</button></div>
     </fieldset>
     <fieldset>
       <legend>Segments</legend>
@@ -169,6 +173,7 @@ function load(d) {
   let st = null;
   if (d && d.state) st = d.state;
   if (!st) { try { st = JSON.parse(localStorage.getItem('racquet-planner-v1') || 'null'); } catch (e) {} }
+  if (st && !st.style) delete st.corner;   // saved before head shapes existed: use the shape's own corners
   return Object.assign(defaults(), st || {});
 }
 function push() { hist.push(JSON.stringify(S)); if (hist.length > 80) hist.shift(); fut.length = 0; }
@@ -343,7 +348,16 @@ function syncInputs() {
   $('handleCut').min = hr.min; $('handleCut').max = hr.max;
   $('nHead').textContent = S.nHead;
   $('nNote').textContent = S.nHead % 2 ? 'odd: a crown piece sits on the centreline' : 'even: a joint sits on the centreline at the top';
-  $('taperPct').textContent = Math.round(RC.DEFAULTS.beamTaper * 100);
+  const sq = S.style !== 'oval', held = S.headWidth != null;
+  for (const st of ['square', 'oval']) $('st-' + st).setAttribute('aria-pressed', (st === 'square') === sq);
+  $('styleNote').textContent = sq ? 'Flat top, straight sides, a wide flat bridge and a short open throat, like current tour frames.' : 'Rounder classic oval with a curved bridge and a longer throat.';
+  $('beamNote').textContent = sq ? 'Deepest at 3 and 9 o\u2019clock, 3% slimmer at the tip and 20% slimmer through the throat.' : '\u00b1' + Math.round(S.beamTaper * 100) + '% variable beam, thinnest at the tip.';
+  const hw = $('headWidth'); if (document.activeElement !== hw) hw.value = Math.round(res.headWidth);
+  const nat = Math.round(res.headWidthNatural);
+  $('hwNote').textContent = !held ? 'In proportion to the length. Type a width to hold it there.'
+    : Math.abs(res.headWidth - S.headWidth) > 2 ? 'Held, but limited to ' + Math.round(res.headWidth) + ' mm: the head stretches 20% narrower to 25% wider than its natural ' + nat + ' mm at this length.'
+    : 'Held at this width. In proportion it would be ' + nat + ' mm.';
+  $('hwLock').setAttribute('aria-pressed', !held); $('hwLock').textContent = 'Head width follows length: ' + (held ? 'off' : 'on');
   $('scaleLock').setAttribute('aria-pressed', scaleLock); $('scaleLock').textContent = 'Section scales with length: ' + (scaleLock ? 'on' : 'off');
   for (const v of ['asm', 'bed', 'heat']) $('v-' + v).setAttribute('aria-pressed', view === v);
   $('undo').disabled = !hist.length; $('redo').disabled = !fut.length;
@@ -397,7 +411,7 @@ function table() {
   $('tbl').tFoot.innerHTML = '<tr><td>' + res.pieces.length + ' segments</td><td></td><td>' + res.totals.layers + '</td><td>' + fmtT(res.totals.time) + '</td><td colspan="5" style="text-align:left">Longest single print: ' + esc(longest.id) + ', ' + fmtT(longest.time) + '</td></tr>';
   const flagged = res.pieces.filter(p => p.flags.length);
   $('msg').textContent = flagged.length ? 'Outside your limits: ' + flagged.map(p => p.id + ' (' + p.flags.join(', ') + ')').join('; ') + '.' : 'All segments are inside the limits you set.';
-  $('sum').innerHTML = '<span><b>' + (S.length / 1000).toFixed(2) + ' m</b> long</span><span><b>' + res.pieces.length + '</b> segments</span><span><b>' + res.totals.layers.toLocaleString() + '</b> layers</span><span><b>' + fmtT(res.totals.time) + '</b> printing</span>';
+  $('sum').innerHTML = '<span><b>' + (S.length / 1000).toFixed(2) + ' m</b> long</span><span><b>' + Math.round(res.headWidth) + ' mm</b> head</span><span><b>' + res.pieces.length + '</b> segments</span><span><b>' + res.totals.layers.toLocaleString() + '</b> layers</span><span><b>' + fmtT(res.totals.time) + '</b> printing</span>';
 }
 
 let pend = 0, pendFit = false, pendModel = false;
@@ -410,7 +424,6 @@ function schedule(modelChanged, fit) {
 function rebuild(fit) {
   res = RC.build(S);
   S.handleCut = res.P.handleCut; S.cuts = res.P.cuts.slice();
-  res.handleCutMin = (() => { const m = res.model, W = m.sec(m.S).W; return W / (2 * Math.sin(RC.REF.armHalf)) + 0.6 * W; })();
   syncInputs(); cutRows(); table(); draw(fit); save();
 }
 
@@ -431,6 +444,10 @@ $('handleCut-r').addEventListener('pointerdown', () => push());
 $('handleCut-r').addEventListener('input', e => { $('handleCut').value = e.target.value; });
 $('handleCut-r').addEventListener('change', e => { S.handleCut = +e.target.value; schedule(true); });
 $('scaleLock').addEventListener('click', () => { scaleLock = !scaleLock; syncInputs(); });
+$('headWidth').addEventListener('focus', () => push());
+$('headWidth').addEventListener('change', e => { const v = parseFloat(e.target.value); if (!isFinite(v)) { syncInputs(); return; } S.headWidth = Math.max(300, Math.min(4000, v)); schedule(true); });
+$('hwLock').addEventListener('click', () => { push(); S.headWidth = S.headWidth == null ? Math.round(res.headWidth) : null; schedule(true); });
+for (const st of ['square', 'oval']) $('st-' + st).addEventListener('click', () => { if ((S.style || 'square') === st) return; push(); S.style = st; S.cuts = null; S.flips = {}; schedule(true, true); });
 const setN = n => { n = Math.max(2, Math.min(14, n)); if (n === S.nHead) return; push(); S.nHead = n; S.cuts = null; S.flips = {}; schedule(false); };
 $('nMinus').addEventListener('click', () => setN(S.nHead - 1));
 $('nPlus').addEventListener('click', () => setN(S.nHead + 1));
@@ -466,7 +483,7 @@ function layerCsv(p) {
   });
   return out.join('\n') + '\n';
 }
-const tag = () => (S.length / 1000).toFixed(2).replace('.', 'p') + 'm_' + S.nHead + 'head';
+const tag = () => (S.length / 1000).toFixed(2).replace('.', 'p') + 'm_' + (S.style === 'oval' ? 'oval' : 'square') + '_' + S.nHead + 'head';
 async function saveFile(name, data) {
   if (!dl) return;
   try { await dl.save({ filename: name, data }); $('msg').textContent = 'Saved ' + name + '.'; }

@@ -9,23 +9,35 @@
 
 const DEG = Math.PI / 180;
 
-/* Reference planform: centreline of a real 27-inch (686 mm) modern racquet. Scaled to `length`. */
-const REF = {
-  headCy: 517, headA: 122, headB: 162, headN: 2.3, headEgg: 0.05,
-  tMerge: -42 * DEG,           // where the throat arm leaves the head oval
-  crotchY: 268,                // apex of the open throat
-  armHalf: 34 * DEG,           // throat arms leave the crotch at +/-34 deg
-  gripLen: 190, taperLen: 26,  // grip, then grip -> shaft taper
-  yokeEndY: 372, yokeSag: 8    // bridge across the throat
+/* Reference planforms: centrelines of a real 27-inch (686 mm) modern racquet. Scaled to `length`.
+   The head is a superellipse whose exponent can change around the hoop (nTop at 12 o'clock,
+   nSide at 3 and 9, nLow where the throat arms leave). Beam = depth factors at tip / sides / throat. */
+const STYLES = {
+  square: {                    // squared tour head: flat top, straight sides, flat bridge, slim throat
+    label: 'Squared tour head',
+    headCy: 521, headA: 125, headB: 158, nTop: 3.2, nSide: 2.6, nLow: 2.3, headEgg: 0.08,
+    tMerge: -30 * DEG, crotchY: 272, armHalf: 38 * DEG, lamM: 0.55, lamC: 0.28, gripLen: 190, taperLen: 26,
+    yokeEndY: 380, yokeSag: 3, corner: 0.55, beam: [0.97, 1, 0.8]
+  },
+  oval: {                      // classic oval head, beam deepening towards the throat
+    label: 'Classic oval head',
+    headCy: 517, headA: 122, headB: 162, nTop: 2.3, nSide: 2.3, nLow: 2.3, headEgg: 0.05,
+    tMerge: -42 * DEG, crotchY: 268, armHalf: 34 * DEG, gripLen: 190, taperLen: 26,
+    yokeEndY: 372, yokeSag: 8, corner: 0.8, beam: null
+  }
 };
+const REF = STYLES.oval;       // kept for older callers
+const styleOf = P => STYLES[P.style] || STYLES.square;
 
 const DEFAULTS = {
+  style: 'square',  // head planform: 'square' (tour) or 'oval'
   length: 2000,     // overall length, butt to tip
+  headWidth: null,  // outside width of the head (mm); null = in proportion to the length
   frameW: 50,       // frame width seen face-on
   frameD: 90,       // frame depth (perpendicular to the string bed)
   gripG: 105,       // handle octagon, across flats
-  beamTaper: 0.08,  // variable beam: depth -8% at the tip, +8% at the throat
-  corner: 0.8,      // section corner radius, fraction of half the smaller side
+  beamTaper: 0.08,  // oval style: depth -8% at the tip, +8% at the throat (squared style uses its beam profile)
+  corner: null,     // section corner radius, fraction of half the smaller side; null = the style's
   handleCut: 100,   // handle piece runs this far up each throat arm from the crotch (along the centreline)
   nHead: 6,         // segments in the head arch (excluding handle and bridge)
   cuts: null,       // per side, fractions of the half-arch from the top (0) to the handle cut (1)
@@ -58,21 +70,36 @@ function octagon(px, py, apothem) {              // exact regular-octagon SDF (I
 }
 
 /* ---------- planform: right half of the frame centreline, top centre -> crotch ---------- */
-function ovalRef(t) {
-  const c = Math.cos(t), s = Math.sin(t), e = 2 / REF.headN;
-  return [REF.headA * sgnpow(c, e) * (1 + REF.headEgg * s), REF.headCy + REF.headB * sgnpow(s, e)];
+function headExp(R, s) {
+  return s >= 0 ? lerp(R.nSide, R.nTop, smooth(0, 1, s)) : lerp(R.nSide, R.nLow, smooth(0, 0.8, -s));
+}
+function ovalRef(R, asp, t) {
+  const c = Math.cos(t), s = Math.sin(t), e = 2 / headExp(R, s);
+  return [R.headA * asp * sgnpow(c, e) * (1 + R.headEgg * s), R.headCy + R.headB * sgnpow(s, e)];
+}
+const scaleK = (P, R) => (P.length - P.frameW / 2) / (R.headCy + R.headB);
+function headHalfRef(R) {      // widest half-width of the head centreline at aspect 1 (reference units)
+  let m = 0;
+  for (let i = 0; i <= 900; i++) m = Math.max(m, ovalRef(R, 1, lerp(R.tMerge, 90 * DEG, i / 900))[0]);
+  return m;
+}
+function headAspect(P, R) {    // across-the-head stretch that gives the requested head width
+  const natural = 2 * headHalfRef(R) * scaleK(P, R) + P.frameW;
+  const want = +P.headWidth;
+  const asp = want > 0 ? clamp((want - P.frameW) / (natural - P.frameW), 0.8, 1.25) : 1;
+  return { asp, natural };
 }
 
-function buildCentreline(P) {
+function buildCentreline(P, R, asp) {
   const pts = [];
   const nOval = 6000;
-  for (let i = 0; i <= nOval; i++) pts.push(ovalRef(lerp(90 * DEG, REF.tMerge, i / nOval)));
-  const M = ovalRef(REF.tMerge), e = 1e-5;
-  const a = ovalRef(REF.tMerge - e), b = ovalRef(REF.tMerge + e);
+  for (let i = 0; i <= nOval; i++) pts.push(ovalRef(R, asp, lerp(90 * DEG, R.tMerge, i / nOval)));
+  const M = ovalRef(R, asp, R.tMerge), e = 1e-5;
+  const a = ovalRef(R, asp, R.tMerge - e), b = ovalRef(R, asp, R.tMerge + e);
   let tm = [a[0] - b[0], a[1] - b[1]]; const tl = Math.hypot(tm[0], tm[1]); tm = [tm[0] / tl, tm[1] / tl];
-  const C = [0, REF.crotchY], tc = [-Math.sin(REF.armHalf), -Math.cos(REF.armHalf)];
-  const lam = 0.35 * Math.hypot(M[0] - C[0], M[1] - C[1]);
-  const P1 = [M[0] + tm[0] * lam, M[1] + tm[1] * lam], P2 = [C[0] - tc[0] * lam, C[1] - tc[1] * lam];
+  const C = [0, R.crotchY], tc = [-Math.sin(R.armHalf), -Math.cos(R.armHalf)];
+  const dMC = Math.hypot(M[0] - C[0], M[1] - C[1]), lamM = (R.lamM || 0.35) * dMC, lamC = (R.lamC || 0.35) * dMC;
+  const P1 = [M[0] + tm[0] * lamM, M[1] + tm[1] * lamM], P2 = [C[0] - tc[0] * lamC, C[1] - tc[1] * lamC];
   const nArm = 1500;
   for (let i = 1; i <= nArm; i++) {
     const t = i / nArm, u = 1 - t;
@@ -80,9 +107,10 @@ function buildCentreline(P) {
               u * u * u * M[1] + 3 * u * u * t * P1[1] + 3 * u * t * t * P2[1] + t * t * t * C[1]]);
   }
   // scale so the tip of the frame (centreline top + half frame width) sits at `length`
-  const k = (P.length - P.frameW / 2) / (REF.headCy + REF.headB);
+  const k = scaleK(P, R);
   const cum = [0];
   for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) * k);
+  const sMerge = cum[nOval];
   const total = cum[cum.length - 1];
   const ds = Math.max(0.5, P.length / 3000);
   const n = Math.ceil(total / ds) + 1, step = total / (n - 1);
@@ -114,19 +142,23 @@ function buildCentreline(P) {
     const i0 = Math.max(0, i - w), i1 = Math.min(n - 1, i + w);
     K[i] = (TH[i1] - TH[i0]) / ((i1 - i0) * step);
   }
-  return { k, n, step, S: total, X, Y, TX, TY, TH, K, crotchY: REF.crotchY * k };
+  return { k, n, step, S: total, X, Y, TX, TY, TH, K, crotchY: R.crotchY * k, sMerge };
 }
 
 /* ---------- model: centreline + section laws ---------- */
 function makeModel(P) {
-  const cl = buildCentreline(P);
-  const S = cl.S;
+  const R = styleOf(P), A = headAspect(P, R);
+  const cl = buildCentreline(P, R, A.asp);
+  const S = cl.S, uM = cl.sMerge / S;
+  const corner = P.corner != null ? P.corner : R.corner;
   const Wa = 0.15;                 // throat arms 15% wider face-on
   const sec = s => {               // s along the right half from the top centre
     const u = clamp(s / S, 0, 1);
     const W = P.frameW * (1 + Wa * smooth(0.7, 1, u));
-    const D = P.frameD * (1 - P.beamTaper + 2 * P.beamTaper * smooth(0.05, 0.85, u));
-    return { W, D, r: P.corner * Math.min(W, D) / 2 };
+    const D = R.beam
+      ? P.frameD * lerp(R.beam[0], R.beam[1], smooth(0, 0.3, u)) * lerp(1, R.beam[2] / R.beam[1], smooth(uM - 0.12, uM + 0.18, u))
+      : P.frameD * (1 - P.beamTaper + 2 * P.beamTaper * smooth(0.05, 0.85, u));
+    return { W, D, r: corner * Math.min(W, D) / 2 };
   };
   const idx = s => { const f = clamp(s, 0, S) / cl.step; const i = Math.min(Math.floor(f), cl.n - 2); return [i, f - i]; };
   const right = s => {
@@ -160,8 +192,10 @@ function makeModel(P) {
     }
     return { d: Math.sqrt(best), s: bs };
   };
-  const yGrip = REF.gripLen * cl.k, yTaper = (REF.gripLen + REF.taperLen) * cl.k;
-  return { P, cl, S, sHead, sec, right, at, turnAt, sAtTurn, nearestRight, yGrip, yTaper, crotchY: cl.crotchY };
+  const yGrip = R.gripLen * cl.k, yTaper = (R.gripLen + R.taperLen) * cl.k;
+  let xm = 0; for (let i = 0; i < cl.n; i++) xm = Math.max(xm, cl.X[i]);
+  const headWidth = 2 * xm + P.frameW;
+  return { P, R, corner, aspect: A.asp, headWidthNatural: A.natural, headWidth, cl, S, sHead, sec, right, at, turnAt, sAtTurn, nearestRight, yGrip, yTaper, crotchY: cl.crotchY };
 }
 
 /* ---------- cut layout ---------- */
@@ -251,15 +285,15 @@ function sweepArch(model, s0, s1) {
 
 /* ---------- bridge (yoke): circular arc between the throat arms ---------- */
 function yokeGeom(model) {
-  const P = model.P, cl = model.cl, yE = REF.yokeEndY * cl.k;
+  const P = model.P, cl = model.cl, R0 = model.R, yE = R0.yokeEndY * cl.k;
   // find the right-arm centreline point at height yE (search the lower part of the half)
   let sE = model.S;
   for (let i = cl.n - 1; i > 0; i--) if (cl.Y[i] >= yE) { sE = i * cl.step; break; }
-  const E = model.right(sE), sag = REF.yokeSag * cl.k;
+  const E = model.right(sE), sag = R0.yokeSag * cl.k;
   const half = E.x, cy = E.y + (half * half - sag * sag) / (2 * sag); // circle centre above the bridge
   const R = cy - (E.y - sag), a0 = Math.atan2(E.y - cy, -half), a1 = Math.atan2(E.y - cy, half);
   const sA = model.sec(sE);
-  const W = 0.8 * P.frameW, D = 0.85 * sA.D, r = P.corner * Math.min(W, D) / 2;
+  const W = 0.8 * P.frameW, D = 0.85 * sA.D, r = model.corner * Math.min(W, D) / 2;
   const pt = t => { const a = lerp(a0, a1, t); return { x: R * Math.cos(a), y: cy + R * Math.sin(a), tx: -Math.sin(a), ty: Math.cos(a) }; };
   // NB: angle increases from a0 (left, ~-150deg) to a1 (right, ~-30deg) -> travel left->right along the bottom
   const fix = t => { const p = pt(t); const d = (a1 - a0) > 0 ? 1 : -1; return { x: p.x, y: p.y, tx: p.tx * d, ty: p.ty * d }; };
@@ -395,7 +429,7 @@ function handleGeom(model) {
     const shY = Math.max(yG - 0.5 * (yT - yG) - y, y - (yC + 0.25 * sh1.w));
     for (let i = 0; i < nx; i++) {
       const x = origin[0] + i * h, ax = Math.abs(x), c = i + nx * j;
-      let e2 = Math.max(ax - sw, shY), dh = sd, rr = P.corner * Math.min(sw, sd);
+      let e2 = Math.max(ax - sw, shY), dh = sd, rr = model.corner * Math.min(sw, sd);
       let pR = -1e9, pL = -1e9;
       if (colR[c] < 1e8) {
         const a = model.sec(sR[c]), b = model.sec(sL[c]);
@@ -479,14 +513,15 @@ function build(input) {
   P.nHead = clamp(Math.round(P.nHead), 2, 14);
   let model = makeModel(P);
   const Wt = model.sec(model.S).W;
-  const hc = clamp(P.handleCut, Wt / (2 * Math.sin(REF.armHalf)) + 0.6 * Wt, model.S * 0.9);
+  const hcMin = Wt / (2 * Math.sin(model.R.armHalf)) + 0.6 * Wt;
+  const hc = clamp(P.handleCut, hcMin, model.S * 0.9);
   if (hc !== P.handleCut) { P.handleCut = hc; model = makeModel(P); }
   const cuts = sanitiseCuts(P.cuts, P.nHead) || presetCuts(model, P.nHead, 'tilt');
   P.cuts = cuts;
   const pieces = [];
 
   // handle (cached: depends only on model shape)
-  const key = [P.length, P.frameW, P.frameD, P.gripG, P.beamTaper, P.corner, P.handleCut].join('|');
+  const key = [P.style, P.headWidth, P.length, P.frameW, P.frameD, P.gripG, P.beamTaper, P.corner, P.handleCut].join('|');
   if (cache.key !== key) { cache.key = key; cache.handle = handleGeom(model); }
   const hg = cache.handle;
   {
@@ -552,7 +587,8 @@ function build(input) {
     if (p.height > P.maxHeight + 1e-6) p.flags.push('too tall');
   }
   const totals = { pieces: pieces.length, layers: pieces.reduce((a, p) => a + p.layers, 0), time: pieces.reduce((a, p) => a + p.time, 0) };
-  return { P, model, pieces, totals, yoke: yg, handle: hg, layoutWidth: ox - gap };
+  return { P, model, pieces, totals, yoke: yg, handle: hg, layoutWidth: ox - gap, handleCutMin: hcMin,
+    headWidth: model.headWidth, headWidthNatural: model.headWidthNatural, aspect: model.aspect };
 }
 
 /* ---------- layer frames (for export and drawing): every layer plane along a piece ---------- */
@@ -597,7 +633,7 @@ function stlBinary(meshes) {
   return new Uint8Array(buf);
 }
 
-const api = { DEFAULTS, REF, build, presetCuts, cutsPerSide, makeModel, layerFrames, stlBinary, toZup,
+const api = { DEFAULTS, REF, STYLES, build, presetCuts, cutsPerSide, makeModel, layerFrames, stlBinary, toZup,
   meshVolume, edgeCheck, transformMesh, bounds, sectionPts };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RacquetCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
