@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Racquet print planner</title>
-<meta name="claude:search" content="A 3D planner for printing a large tennis racquet in segments on a robotic large-format printer. Pick a squared tour-style or classic oval head, set the overall size, head width and where the frame is cut, then see each segment standing on the print bed, sliced along the racquet's centreline, with layer counts, print time, nozzle tilt, material weight, masterbatch quantity and STL export. Looks like a court-blue 3D viewport beside a control panel and a parts table.">
+<meta name="claude:search" content="A 3D planner for printing a large tennis racquet in segments on a robotic large-format printer. Pick a squared tour-style or classic oval head, set the overall size, head width and where the frame is cut, then see each segment standing on the print bed, sliced along the racquet's centreline, with layer counts, print time, nozzle tilt, material weight, masterbatch quantity and STL export. An On display view poses the racquet on its edge on two generated tree-like PETG stands, in a timber-slat stringing room, a studio or over your own photo, with visible print layers, balance and tipping checks, stand STLs, a PNG render and a ready-written prompt for an image generator. Looks like a court-blue 3D viewport beside a control panel and a parts table.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <style>
@@ -80,6 +80,17 @@ section.mat{padding:22px max(16px,3vw) 6px;border-bottom:1px solid var(--line)}
 .figs b{display:block;font:700 clamp(30px,4vw,44px)/1.05 "Barlow Semi Condensed",sans-serif;color:var(--btn)}
 .figs span{color:var(--mute);font-size:15px}
 #matNote{color:var(--mute);font-size:14px;margin:12px 0}
+#stage.show{background:#2a2724}
+.fs-show{display:none}body.show .fs-show{display:block}body.show .fs-plan{display:none}
+section.show{padding:20px max(16px,3vw) 10px;border-bottom:1px solid var(--line)}
+body:not(.show) section.show{display:none}
+#prompt{display:block;width:100%;min-height:380px;font:15px/1.5 Barlow,sans-serif;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);resize:vertical}
+input[type=color]{width:56px;height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:2px;cursor:pointer}
+input[type=file]{font:15px Barlow,sans-serif;max-width:100%}
+.seg .chip{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:6px;vertical-align:-2px;border:1px solid #0004}
+.mute{color:var(--mute);font-size:15px;margin:4px 0 10px}
+#balNote{color:var(--mute);font-size:15px;margin:12px 0}
+#balNote b{color:var(--ink)}#balNote .bad{color:var(--warn);font-weight:600}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:9em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:8.5em;margin-inline-start:-9em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.stack tfoot tr{border:0}}
 </style>
@@ -99,6 +110,7 @@ section.mat{padding:22px max(16px,3vw) 6px;border-bottom:1px solid var(--line)}
       <button id="v-asm" aria-pressed="true">Assembled</button>
       <button id="v-bed" aria-pressed="false">On the bed</button>
       <button id="v-heat" aria-pressed="false">Layer height</button>
+      <button id="v-show" aria-pressed="false">On display</button>
     </div>
     <div id="labels"></div>
     <div id="busy">Rebuilding…</div>
@@ -117,7 +129,7 @@ section.mat{padding:22px max(16px,3vw) 6px;border-bottom:1px solid var(--line)}
       <div class="row"><label for="gripG">Handle across flats (mm)</label><input type="number" id="gripG" min="10" max="300" step="1"></div>
       <div class="tools"><button id="hwLock" aria-pressed="true">Head width follows length: on</button><button id="scaleLock" aria-pressed="true">Section scales with length: on</button></div>
     </fieldset>
-    <fieldset>
+    <fieldset class="fs-plan">
       <legend>Segments</legend>
       <div class="row"><label>Head segments (handle and bridge are extra)</label>
         <div class="stepper" style="grid-column:1/-1"><button id="nMinus" aria-label="Fewer head segments">−</button><output id="nHead"></output><button id="nPlus" aria-label="More head segments">+</button><span id="nNote" style="color:var(--mute);font-size:14px"></span></div></div>
@@ -125,7 +137,7 @@ section.mat{padding:22px max(16px,3vw) 6px;border-bottom:1px solid var(--line)}
       <div id="cutRows"></div>
       <div class="row"><label for="handleCut">Handle reaches up each throat arm (mm)</label><input type="number" id="handleCut" step="5"><input type="range" id="handleCut-r" step="5" aria-label="Handle cut"><small>Cut is square to the arm. Mirrored on both sides.</small></div>
     </fieldset>
-    <fieldset>
+    <fieldset class="fs-plan">
       <legend>Print (C.2)</legend>
       <div class="row"><label for="layerH">Average layer height (mm)</label><input type="number" id="layerH" min="0.5" max="20" step="0.1"></div>
       <div class="row"><label for="beadW">Bead width (mm)</label><input type="number" id="beadW" min="1" max="100" step="0.5"></div>
@@ -136,15 +148,66 @@ section.mat{padding:22px max(16px,3vw) 6px;border-bottom:1px solid var(--line)}
       <div class="row"><label for="maxLH">Bead max layer height (mm)</label><input type="number" id="maxLH" min="0" max="20" step="0.1"></div>
       <div class="row"><label for="maxHeight">Usable build height (mm)</label><input type="number" id="maxHeight" min="100" max="6000" step="10"><small>Placeholder until C.2's envelope is confirmed.</small></div>
     </fieldset>
-    <fieldset>
+    <fieldset class="fs-plan">
       <legend>Material</legend>
       <div class="row"><label for="density">Density (g/cm³)</label><input type="number" id="density" min="0.5" max="3" step="0.01"><small>About 0.92 for an LDPE-rich blend. Confirm for the actual pellet.</small></div>
       <div class="row"><label for="mbPct">Masterbatch (% of blend)</label><input type="number" id="mbPct" min="0" max="20" step="0.1"></div>
       <div class="row"><label for="wastePct">Purge and waste allowance (%)</label><input type="number" id="wastePct" min="0" max="200" step="1"><small>On top of the printed parts. Each print needs its own start-up purge.</small></div>
     </fieldset>
+    <fieldset class="fs-show">
+      <legend>Position</legend>
+      <div class="row"><label for="lean">Lean, head up (°)</label><input type="number" id="lean" min="-10" max="45" step="1"><input type="range" id="lean-r" min="-10" max="45" step="1" aria-label="Lean"></div>
+      <div class="row"><label for="turn">Turn on the floor (°)</label><input type="number" id="turn" min="-90" max="90" step="1"><input type="range" id="turn-r" min="-90" max="90" step="1" aria-label="Turn"></div>
+      <div class="row"><label for="roll">Roll about its length (°)</label><input type="number" id="roll" min="-30" max="30" step="1"><input type="range" id="roll-r" min="-30" max="30" step="1" aria-label="Roll"><small>0 keeps the string bed upright, edge-on to the floor.</small></div>
+      <div class="row"><label for="lift">Clearance under it (mm)</label><input type="number" id="lift" min="40" max="1200" step="5"><input type="range" id="lift-r" min="40" max="1200" step="5" aria-label="Clearance under the racquet"><small>From the floor to the racquet's lowest point.</small></div>
+    </fieldset>
+    <fieldset class="fs-show">
+      <legend>Stands (PETG)</legend>
+      <div class="row"><label for="standA">Handle stand along the grip (%)</label><input type="number" id="standA" min="0" max="100" step="1"><input type="range" id="standA-r" min="0" max="100" step="1" aria-label="Handle stand along the grip"><small>0 is the butt end.</small></div>
+      <div class="row"><label for="standB">Head stand round the hoop</label><input type="number" id="standB" min="-100" max="100" step="1"><input type="range" id="standB-r" min="-100" max="100" step="1" aria-label="Head stand round the hoop"><small id="standBNote"></small></div>
+      <div class="tools" style="margin-bottom:6px"><button id="standAuto" aria-pressed="true">Head stand at the lowest point: on</button></div>
+      <div class="row"><label for="trunkD">Trunk diameter (mm)</label><input type="number" id="trunkD" min="10" max="200" step="1"></div>
+      <div class="row"><label for="tipD">Branch tip diameter (mm)</label><input type="number" id="tipD" min="6" max="80" step="1"><small>Each tip ends in a cup that takes the shape of the frame.</small></div>
+      <div class="row"><label for="footR">Root reach (mm)</label><input type="number" id="footR" min="40" max="800" step="5"><small>Four roots on the floor, spread across the racquet's plane.</small></div>
+      <div class="row"><label for="spread">Cradle spread along the frame (mm)</label><input type="number" id="spread" min="10" max="300" step="5"><small>Each stand holds at two places this far either side of its centre.</small></div>
+      <div class="row"><label for="wrap">Cradle wrap (°)</label><input type="number" id="wrap" min="10" max="85" step="1"><small>How far round the section each pair of cups sits, either side of straight down.</small></div>
+      <div class="row"><label for="gap">Gap to the frame (mm)</label><input type="number" id="gap" min="0" max="10" step="0.5"></div>
+    </fieldset>
+    <fieldset class="fs-show">
+      <legend>Look</legend>
+      <div class="row"><label>Frame colour</label><div class="seg" id="colSeg" role="group" aria-label="Frame colour" style="grid-column:1/-1;margin:0"></div>
+        <div style="grid-column:1/-1;display:flex;gap:10px;align-items:center"><input type="color" id="colorHex" aria-label="Frame colour"><span id="colNote" style="color:var(--mute);font-size:14px"></span></div></div>
+      <div class="row"><label>Stands</label><div class="seg" id="finSeg" role="group" aria-label="Stand finish" style="grid-column:1/-1;margin:0"></div></div>
+      <div class="row"><label>Setting</label><div class="seg" id="setSeg" role="group" aria-label="Setting" style="grid-column:1/-1;margin:0"></div>
+        <div id="photoRow" style="grid-column:1/-1" hidden><input type="file" id="photo" accept="image/*" aria-label="Backdrop photo"><small style="display:block;color:var(--mute);font-size:13px;line-height:1.3;margin-top:4px">Stays in this browser tab: it isn't saved or uploaded. Orbit the view until the floor lines up with the photo.</small></div></div>
+      <div class="row"><label for="lens">Lens (mm, full frame)</label><input type="number" id="lens" min="14" max="135" step="1"><input type="range" id="lens-r" min="14" max="135" step="1" aria-label="Lens"></div>
+      <div class="tools"><button id="person" aria-pressed="true">Person for scale: on</button><button id="reframe">Reframe</button></div>
+    </fieldset>
     <div class="tools"><button id="undo">Undo</button><button id="redo">Redo</button><button id="reset">Reset</button></div>
   </aside>
 </main>
+<section class="show" aria-labelledby="showH">
+  <div class="parts-head">
+    <h2 id="showH">Stands and render</h2>
+    <div class="tools"><button class="dl primary" id="dlPng" hidden>Save render (PNG)</button><button class="dl" id="copyPng">Copy render</button><button class="dl" id="dlStands" hidden>Stands and posed racquet (STL zip)</button></div>
+  </div>
+  <div class="figs">
+    <div><b id="s-mass"></b><span>PETG for both stands, printed solid</span></div>
+    <div><b id="s-height"></b><span>tallest stand</span></div>
+    <div><b id="s-share"></b><span>of the racquet's weight on the head stand</span></div>
+    <div><b id="s-tip"></b><span>tilt before it tips, with the cups fixed to the frame</span></div>
+  </div>
+  <div class="scroll" style="margin-top:14px"><table class="stack" id="stbl">
+    <thead><tr><th>Stand</th><th>Holds</th><th>Height</th><th>PETG</th><th>Steepest branch</th><th>Carries</th><th>STL</th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+  <p id="balNote"></p>
+  <h2 style="margin-top:22px">Prompt for the image generator</h2>
+  <p class="mute">Save the render, attach it to the image generator, and paste this with it. It updates with the settings above.</p>
+  <textarea id="prompt" readonly aria-label="Prompt for the image generator"></textarea>
+  <div class="tools" style="margin-top:8px"><button class="dl primary" id="copyPrompt">Copy prompt</button></div>
+  <div id="smsg" class="mute" aria-live="polite"></div>
+</section>
 <section class="mat" aria-labelledby="matH">
   <h2 id="matH">Material</h2>
   <div class="figs">
@@ -175,6 +238,7 @@ section.mat{padding:22px max(16px,3vw) 6px;border-bottom:1px solid var(--line)}
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/environments/RoomEnvironment.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
 <script src="racquet-core.js"></script>
 <script>
@@ -184,13 +248,24 @@ const PALETTE = ['#dff04a', '#7fd0ff', '#7ff0c0', '#c4b2ff', '#ffc285', '#ff9ec8
 const NUMS = ['length', 'frameW', 'frameD', 'gripG', 'handleCut', 'layerH', 'layerT', 'maxTilt', 'minLH', 'maxLH', 'maxHeight', 'beadW', 'walls', 'density', 'mbPct', 'wastePct'];
 const DEC = { layerH: 2, minLH: 2, maxLH: 2, density: 3, mbPct: 1, beadW: 1 };
 const MODEL_KEYS = ['length', 'frameW', 'frameD', 'gripG', 'handleCut'];
-let S = null, res = null, view = 'asm', scaleLock = true;
+const POSE_KEYS = ['lean', 'turn', 'roll', 'lift'];
+const SHOW_NUMS = ['lean', 'turn', 'roll', 'lift', 'trunkD', 'tipD', 'footR', 'spread', 'wrap', 'gap', 'lens'];
+Object.assign(DEC, { gap: 1 });
+const COLOURS = [
+  { k: 'cool', label: 'Cool grey', hex: '#76838f' },
+  { k: 'light', label: 'Light grey', hex: '#a4a8aa' },
+  { k: 'blue', label: 'Grey-blue', hex: '#4e7194' },
+  { k: 'custom', label: 'Custom', hex: null }];
+const FINISHES = [{ k: 'clear', label: 'Clear PETG' }, { k: 'smoke', label: 'Smoked' }, { k: 'match', label: 'Match frame' }, { k: 'black', label: 'Black' }];
+const SETTINGS = [{ k: 'room', label: 'Stringing room' }, { k: 'studio', label: 'Studio' }, { k: 'photo', label: 'Your photo' }];
+const LOOK = { colorKey: 'cool', colorHex: '#76838f', standFinish: 'clear', setting: 'room', person: true, lens: 35 };
+let S = null, res = null, view = 'asm', scaleLock = true, disp = null;
 const hist = [], fut = [];
 
 const fmtKg = v => v < 1 ? Math.round(v * 1000) + ' g' : v.toFixed(v < 10 ? 2 : 1) + ' kg';
 const fmtT = s => { const m = Math.round(s / 60); return Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' m'; };
 const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const defaults = () => JSON.parse(JSON.stringify(Object.assign({}, RC.DEFAULTS, { view: 'asm' })));
+const defaults = () => JSON.parse(JSON.stringify(Object.assign({}, RC.DEFAULTS, LOOK, { view: 'asm' })));
 
 function save() {
   try { localStorage.setItem('racquet-planner-v1', JSON.stringify(S)); } catch (e) {}
@@ -208,12 +283,13 @@ function push() { hist.push(JSON.stringify(S)); if (hist.length > 80) hist.shift
 const stage = $('stage');
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 stage.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(30, 1, 10, 100000);
 const controls = new THREE.OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-scene.add(new THREE.HemisphereLight(0xffffff, 0x1a3a7a, 0.85));
+const hemi = new THREE.HemisphereLight(0xffffff, 0x1a3a7a, 0.85); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 0.75); sun.position.set(-1, 1.6, 1.4); scene.add(sun);
 const fill = new THREE.DirectionalLight(0xbcd4ff, 0.3); fill.position.set(1.2, 0.3, -1); scene.add(fill);
 let root = new THREE.Group(); scene.add(root);
@@ -297,9 +373,14 @@ function bedPlane(w, d) {
 }
 
 let lastFitKey = '', heatRange = 0.1;
-function draw(fit) {
+function clearRoot() {
   scene.remove(root); root.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
   root = new THREE.Group(); scene.add(root); labelPts = [];
+}
+function draw(fit) {
+  setMode(view === 'show');
+  if (view === 'show') { drawShow(fit); return; }
+  clearRoot();
   const pairs = [...new Set(res.pieces.filter(p => p.kind === 'head').map(p => p.pair))];
   const bed = view !== 'asm';
   heatRange = Math.max(0.02, ...res.pieces.filter(p => !p.planar).map(p => Math.max(p.lhMax / p.hAvg - 1, 1 - p.lhMin / p.hAvg)));
@@ -325,12 +406,14 @@ function draw(fit) {
   }
   const key = view === 'asm' ? 'asm' : 'bed';
   if (fit || key !== lastFitKey) { fitCamera(); lastFitKey = key; }
+  controls.maxPolarAngle = Math.PI;
   buildLabels();
   $('legend').style.display = view === 'heat' ? 'block' : 'none';
   $('lg-lo').textContent = (S.layerH * (1 - heatRange)).toFixed(2) + ' mm, inside of bends'; $('lg-hi').textContent = (S.layerH * (1 + heatRange)).toFixed(2) + ' mm';
 }
 
 function fitCamera() {
+  camera.fov = 30; camera.updateProjectionMatrix();
   const box = new THREE.Box3().setFromObject(root), c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
   const r = stage.clientWidth / Math.max(1, stage.clientHeight), fov = camera.fov * Math.PI / 180;
   const dh = sz.y * 0.54 / Math.tan(fov / 2), dw = sz.x * 0.54 / Math.tan(fov / 2) / r;
@@ -339,6 +422,267 @@ function fitCamera() {
   dir.normalize();
   camera.position.copy(c).addScaledVector(dir, dist); controls.target.copy(c);
   camera.near = dist / 100; camera.far = dist * 10; camera.updateProjectionMatrix(); controls.update();
+}
+
+/* ---------- on display: the racquet posed in a room, on its two printed stands ---------- */
+const lin = hex => new THREE.Color(hex).convertSRGBToLinear();
+const frameHex = () => /^#[0-9a-f]{6}$/i.test(S.colorHex || '') ? S.colorHex : LOOK.colorHex;
+let envRT = null, roomG = null, roomKey = '', personG = null, photoTex = null, photoAsp = 1.5, racquetG = null, standsG = null, frameMat = null;
+function envTex() { if (!envRT) { const pm = new THREE.PMREMGenerator(renderer); envRT = pm.fromScene(new THREE.RoomEnvironment(), 0.04); pm.dispose(); } return envRT.texture; }
+function setMode(show) {
+  renderer.outputEncoding = show ? THREE.sRGBEncoding : THREE.LinearEncoding;
+  renderer.toneMapping = show ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+  renderer.toneMappingExposure = 1;
+  scene.environment = show ? envTex() : null;
+  hemi.visible = sun.visible = fill.visible = !show;
+  if (roomG) roomG.visible = show;
+  if (personG) personG.visible = show && S.person;
+  scene.background = !show ? null : S.setting === 'photo' ? (photoTex || lin('#55524e')) : S.setting === 'studio' ? lin('#d6d3ce') : lin('#1d1a18');
+  stage.classList.toggle('show', show); document.body.classList.toggle('show', show);
+  if (show) $('legend').style.display = 'none';
+}
+function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function canvasTex(w, h, fn) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'), im = g.createImageData(w, h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = fn(x, y), i = (y * w + x) * 4; im.data[i] = v[0]; im.data[i + 1] = v[1]; im.data[i + 2] = v[2]; im.data[i + 3] = 255; }
+  g.putImageData(im, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 8;
+  return t;
+}
+function carpetTex() { const r = rng(7); return canvasTex(256, 256, () => { const v = 255 * (0.8 + 0.2 * r()); return [v, v, v]; }); }
+function woodTex() {
+  const r = rng(11), ph = [r() * 6.3, r() * 6.3, r() * 6.3, r() * 6.3];
+  return canvasTex(64, 512, (x, y) => {
+    const wob = Math.sin(y * 0.013 + ph[0]) * 6 + Math.sin(y * 0.041 + ph[1]) * 2;
+    const ring = Math.sin((x + wob) * 0.5 + ph[2]) * 0.5 + 0.5, fine = Math.sin((x + 1.3 * wob) * 2.1 + ph[3]) * 0.5 + 0.5;
+    const v = 0.8 + 0.13 * ring * ring + 0.05 * fine + 0.04 * (r() - 0.5);
+    return [255 * Math.min(1, v), 255 * v * 0.93, 255 * v * 0.86];
+  });
+}
+function cove(wallZ) {          // seamless studio floor curving up into the wall
+  const R = 900, W = 18000, pts = [[9000, 0]], pos = [], idx = [];
+  for (let i = 0; i <= 16; i++) { const a = i / 16 * Math.PI / 2; pts.push([wallZ + R - R * Math.sin(a), R - R * Math.cos(a)]); }
+  pts.push([wallZ, 6000]);
+  for (const [z, y] of pts) pos.push(-W / 2, y, z, W / 2, y, z);
+  for (let i = 0; i < pts.length - 1; i++) { const a = 2 * i; idx.push(a, a + 1, a + 3, a, a + 3, a + 2); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+function shadowLight(l, half) {
+  l.castShadow = true; l.shadow.mapSize.set(2048, 2048); l.shadow.bias = -0.0004; l.shadow.normalBias = 4;
+  const c = l.shadow.camera; c.near = 300; c.far = 9000;
+  if (c.isOrthographicCamera) { c.left = c.bottom = -half; c.right = c.top = half; }
+  return l;
+}
+function buildRoom(box) {
+  const key = S.setting + '|' + Math.round(box[2] / 50) + '|' + Math.round(box[3] / 50);
+  if (roomG && roomKey === key) return;
+  if (roomG) { scene.remove(roomG); roomG.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); }
+  roomG = new THREE.Group(); roomKey = key; scene.add(roomG);
+  const wallZ = Math.min(-900, box[2] - 450);
+  roomG.add(new THREE.HemisphereLight(0xfff1e0, S.setting === 'room' ? 0x1b2b6a : 0x8a8580, 0.32));
+  if (S.setting === 'room') {
+    const ct = carpetTex(); ct.repeat.set(70, 70);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(18000, 18000), new THREE.MeshStandardMaterial({ color: lin('#1b3392'), map: ct, bumpMap: ct, bumpScale: 1.5, roughness: 1, envMapIntensity: 0.3 }));
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; roomG.add(floor);
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(18000, 3200), new THREE.MeshStandardMaterial({ color: lin('#2a2420'), roughness: 0.95, envMapIntensity: 0.3 }));
+    back.position.set(0, 1600, wallZ); back.receiveShadow = true; roomG.add(back);
+    const pitch = 72, n = Math.ceil(12000 / pitch), wt = woodTex();
+    const slats = new THREE.InstancedMesh(new THREE.BoxGeometry(42, 3200, 20), new THREE.MeshStandardMaterial({ color: lin('#c89866'), map: wt, roughness: 0.6, envMapIntensity: 0.5 }), n);
+    const m4 = new THREE.Matrix4(), col = new THREE.Color(), r = rng(3);
+    for (let i = 0; i < n; i++) { m4.makeTranslation(-6000 + i * pitch, 1600, wallZ + 22); slats.setMatrixAt(i, m4); const k = 0.84 + 0.24 * r(); slats.setColorAt(i, col.setRGB(k, k * (0.96 + 0.06 * r()), k * (0.93 + 0.08 * r()))); }
+    slats.receiveShadow = true; roomG.add(slats);
+    const kl = shadowLight(new THREE.SpotLight(0xfff0dc, 1.7, 0, 0.6, 0.7, 0)); kl.position.set(-500, 2800, 900); kl.target.position.set(0, 350, 0); roomG.add(kl, kl.target);
+    for (const x of [-4200, -2100, 0, 2100, 4200]) { const w = new THREE.SpotLight(0xffe2c0, 0.85, 0, 0.55, 1, 0); w.position.set(x, 2950, wallZ + 420); w.target.position.set(x, 0, wallZ + 40); roomG.add(w, w.target); }
+  } else if (S.setting === 'studio') {
+    const m = new THREE.Mesh(cove(wallZ), new THREE.MeshStandardMaterial({ color: lin('#d6d3ce'), roughness: 0.95, envMapIntensity: 0.4 }));
+    m.receiveShadow = true; roomG.add(m);
+    const kl = shadowLight(new THREE.DirectionalLight(0xfff6ec, 1.1), 2600); kl.position.set(-1400, 3200, 2200); roomG.add(kl, kl.target);
+  } else {
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(18000, 18000), new THREE.ShadowMaterial({ opacity: 0.4 }));
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; roomG.add(floor);
+    const kl = shadowLight(new THREE.DirectionalLight(0xfff4e6, 1.15), 2600); kl.position.set(-900, 3200, 1600); roomG.add(kl, kl.target);
+  }
+}
+function buildPerson() {          // plain clay figure, 1.78 m, only for scale
+  const g = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ color: lin('#b9b3aa'), roughness: 0.9, envMapIntensity: 0.5 });
+  const add = (geo, x, y, z, sc, rot) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); if (sc) m.scale.set(...sc); if (rot) m.rotation.set(...rot); m.castShadow = m.receiveShadow = true; g.add(m); };
+  const cap = (r, l) => new THREE.CapsuleGeometry(r, l, 6, 18);
+  for (const sx of [-1, 1]) {
+    add(cap(64, 740), sx * 96, 434, 0);                                     // legs
+    add(cap(44, 140), sx * 100, 44, 55, null, [Math.PI / 2, 0, 0]);         // feet
+    add(cap(44, 560), sx * 232, 1110, 0, null, [0, 0, sx * 0.07]);          // arms
+  }
+  add(cap(150, 70), 0, 930, 0, [1, 1, 0.72], [0, 0, Math.PI / 2]);          // hips
+  add(cap(168, 330), 0, 1235, 0, [1, 1, 0.6]);                              // torso
+  add(cap(50, 60), 0, 1560, 0);                                             // neck
+  add(new THREE.SphereGeometry(100, 24, 16), 0, 1665, 8, [0.9, 1.15, 1]);   // head
+  return g;
+}
+function layered(mat, o) {        // print layers: bead relief, groove shading, segment joints, recycled flecks
+  mat.extensions = { derivatives: true };
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, { uBump: { value: o.bump }, uGroove: { value: o.groove }, uSeam: { value: o.seam }, uFleck: { value: o.fleck } });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aLayer;\nvarying vec2 vLayer;\nvarying vec3 vObj;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLayer = aLayer; vObj = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+uniform float uBump; uniform float uGroove; uniform float uSeam; uniform float uFleck;
+varying vec2 vLayer; varying vec3 vObj;
+float hash13(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+vec3 bumpN(vec3 pos, vec3 n, vec2 dH, float fd) { vec3 sx = dFdx(pos), sy = dFdy(pos), r1 = cross(sy, n), r2 = cross(n, sx); float det = dot(sx, r1) * fd; vec3 g = sign(det) * (dH.x * r1 + dH.y * r2); return normalize(abs(det) * n - g); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  float lf = fract(vLayer.x), lq = 2.0 * lf - 1.0, prof = 1.0 - lq * lq;
+  vec2 dL = vec2(dFdx(vLayer.x), dFdy(vLayer.x));
+  float fade = 1.0 - smoothstep(0.2, 0.42, length(dL));
+  diffuseColor.rgb *= 1.0 - uGroove * fade * pow(1.0 - prof, 2.0);
+  float sw = fwidth(vLayer.y) + 1e-4;
+  diffuseColor.rgb *= 1.0 - uSeam * (1.0 - smoothstep(0.12, 0.12 + 1.5 * sw, vLayer.y));
+  vec3 fq = vObj / 2.4, cell = floor(fq);
+  vec3 fo = fract(fq) - 0.5 - 0.3 * (vec3(hash13(cell + 1.0), hash13(cell + 2.0), hash13(cell + 3.0)) - 0.5);
+  float ff = (1.0 - smoothstep(0.5, 1.4, length(fwidth(vObj)) / 2.4)) * step(0.9, hash13(cell)) * (1.0 - smoothstep(0.16, 0.24, length(fo)));
+  diffuseColor.rgb *= 1.0 + uFleck * ff * (hash13(cell + 7.0) > 0.45 ? 0.8 : -0.75);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  normal = bumpN(-vViewPosition, normal, uBump * fade * (-4.0 * lq) * dL, faceDirection);`);
+  };
+  mat.customProgramCacheKey = () => 'layered-v1';
+  return mat;
+}
+function pieceLayers(p) {         // per vertex: layer number from the piece's base, and distance to a joint (in layers)
+  const m = p.mesh, P = m.positions, n = P.length / 3, L = new Float32Array(2 * n);
+  if (p.kind === 'head') for (let i = 0; i < n; i++) { const g = m.sigma[i]; L[2 * i] = Math.abs(g - p.base) / p.hAvg; L[2 * i + 1] = Math.max(0, Math.min(g - p.s0, p.s1 - g)) / p.hAvg; }
+  else if (p.kind === 'handle') {
+    const c = res.handle.cut;
+    for (let i = 0; i < n; i++) { const x = P[3 * i], y = P[3 * i + 1]; L[2 * i] = y / p.hAvg; L[2 * i + 1] = Math.max(0, Math.min((x - c.x) * c.tx + (y - c.y) * c.ty, -(x + c.x) * c.tx + (y - c.y) * c.ty)) / p.hAvg; }
+  } else { const tb = p.flip ? 0 : 1, Ly = res.yoke.length; for (let i = 0; i < n; i++) { L[2 * i] = Math.abs(m.lay[i] - tb * Ly) / p.hAvg; L[2 * i + 1] = m.seam[i] / p.hAvg; } }
+  return L;
+}
+function layeredMesh(mesh, L, mat, shadow) {
+  const g = new THREE.Group(), side = mesh.side != null ? mesh.side : mesh.indices.length;
+  const parts = [[mesh.indices.subarray(0, side), false]]; if (side < mesh.indices.length) parts.push([mesh.indices.subarray(side), true]);
+  for (const [idx, flat] of parts) {
+    let bg = new THREE.BufferGeometry();
+    bg.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3)); bg.setAttribute('aLayer', new THREE.BufferAttribute(L, 2));
+    bg.setIndex(new THREE.BufferAttribute(idx, 1)); if (flat) bg = bg.toNonIndexed(); bg.computeVertexNormals();
+    const m = new THREE.Mesh(bg, mat); m.castShadow = shadow; m.receiveShadow = true; g.add(m);
+  }
+  return g;
+}
+function standMat() {
+  const f = S.standFinish;
+  if (f === 'clear' || f === 'smoke') return layered(new THREE.MeshPhysicalMaterial({ color: lin(f === 'clear' ? '#f4f7f6' : '#8d8a86'), roughness: 0.16, metalness: 0,
+    transmission: f === 'clear' ? 0.94 : 0.7, thickness: 16, ior: 1.57, attenuationColor: lin(f === 'clear' ? '#dfeee9' : '#5d5955'), attenuationDistance: f === 'clear' ? 160 : 60, envMapIntensity: 1 }), { bump: 0.45, groove: 0.1, seam: 0, fleck: 0 });
+  return layered(new THREE.MeshStandardMaterial({ color: lin(f === 'match' ? frameHex() : '#1d1d1f'), roughness: f === 'match' ? 0.84 : 0.55, envMapIntensity: 0.6 }), { bump: 0.5, groove: f === 'match' ? 0.28 : 0.15, seam: 0, fleck: f === 'match' ? 0.35 : 0 });
+}
+function setPose(g, pose) {
+  const M = pose.M, T = pose.T;
+  g.matrix.set(M[0][0], M[0][1], M[0][2], T[0], M[1][0], M[1][1], M[1][2], T[1], M[2][0], M[2][1], M[2][2], T[2], 0, 0, 0, 1); g.matrixWorldNeedsUpdate = true;
+}
+function placePerson(box) {
+  if (!personG) { personG = buildPerson(); scene.add(personG); }
+  personG.position.set(box[3] + 430, 0, Math.min(-250, 0.8 * box[2])); personG.rotation.y = -0.45;
+  personG.visible = S.person;
+}
+function drawShow(fit) {
+  clearRoot();
+  disp = RC.display(res);
+  const D = disp;
+  buildRoom(D.pose.box); roomG.visible = true;
+  frameMat = layered(new THREE.MeshStandardMaterial({ color: lin(frameHex()), roughness: 0.84, metalness: 0, envMapIntensity: 0.55 }), { bump: 0.9, groove: 0.42, seam: 0.6, fleck: 0.35 });
+  racquetG = new THREE.Group(); racquetG.matrixAutoUpdate = false; setPose(racquetG, D.pose);
+  for (const p of res.pieces) racquetG.add(layeredMesh(p.mesh, pieceLayers(p), frameMat, true));
+  root.add(racquetG);
+  standsG = new THREE.Group(); const sm = standMat(), clear = S.standFinish === 'clear' || S.standFinish === 'smoke';
+  for (const st of D.stands) {
+    const q = st.mesh.positions, n = q.length / 3, L = new Float32Array(2 * n);
+    for (let i = 0; i < n; i++) { L[2 * i] = q[3 * i + 1] / S.layerH; L[2 * i + 1] = 99; }
+    standsG.add(layeredMesh(st.mesh, L, sm, !clear));
+  }
+  root.add(standsG);
+  placePerson(D.pose.box);
+  if (fit || lastFitKey !== 'show') { fitShow(D.pose.box); lastFitKey = 'show'; }
+  buildLabels(); showPanel(D);
+}
+function livePose() {             // while dragging a pose slider: move the racquet, rebuild the stands on release
+  if (view !== 'show' || !racquetG) return;
+  const P = Object.assign({}, res.P); for (const k of POSE_KEYS) P[k] = S[k];
+  setPose(racquetG, RC.displayPose({ P, pieces: res.pieces }));
+  standsG.visible = false; $('busy').textContent = 'Release to rebuild the stands'; $('busy').style.display = 'block';
+}
+const fovFor = lens => 2 * Math.atan(12 / lens) * 180 / Math.PI;      // vertical, 24 mm tall full-frame sensor
+function fitShow(box) {
+  camera.fov = fovFor(S.lens);
+  const tanV = Math.tan(camera.fov * Math.PI / 360), tanH = tanV * camera.aspect;
+  const right = box[3] + (S.person ? 760 : 160), left = box[0] - 160, top = Math.max(box[4], S.person ? 1790 : 0) + 120;
+  const target = new THREE.Vector3((left + right) / 2, 0.42 * top, 0), dir = new THREE.Vector3(0.1, 0.14, 1).normalize();
+  const dist = Math.max((right - left) / 2 / tanH, 0.62 * top / tanV) * 1.04 + box[5];
+  camera.position.copy(target).addScaledVector(dir, dist); controls.target.copy(target);
+  camera.near = 20; camera.far = 90000; camera.updateProjectionMatrix();
+  controls.maxPolarAngle = Math.PI / 2 - 0.01; controls.update();
+}
+function setLens() {              // keep the framing, change the perspective (move the camera in or out)
+  const f0 = camera.fov, f1 = fovFor(S.lens), k = Math.tan(f0 * Math.PI / 360) / Math.tan(f1 * Math.PI / 360);
+  if (view === 'show') { const d = camera.position.clone().sub(controls.target); camera.position.copy(controls.target).addScaledVector(d, k); }
+  camera.fov = f1; camera.updateProjectionMatrix(); controls.update();
+  if (view === 'show' && disp) $('prompt').value = promptText(disp);
+}
+function fitBg(asp) {
+  if (!photoTex) return;
+  const ia = photoAsp;
+  if (asp > ia) { photoTex.repeat.set(1, ia / asp); photoTex.offset.set(0, (1 - ia / asp) / 2); } else { photoTex.repeat.set(asp / ia, 1); photoTex.offset.set((1 - asp / ia) / 2, 0); }
+}
+const pct = v => Math.round(Math.max(0, Math.min(1, v)) * 100) + '%';
+function showPanel(D) {
+  const [A, B] = D.stands, mR = D.massRacquet;
+  $('s-mass').textContent = fmtKg(A.mass + B.mass);
+  $('s-height').textContent = Math.round(Math.max(A.height, B.height)) + ' mm';
+  $('s-share').textContent = pct(B.share);
+  $('s-tip').textContent = D.tipFixed.toFixed(0) + '°';
+  const holds = st => st.id === 'A' ? 'the grip, ' + Math.round(st.at) + ' mm from the butt' : 'the hoop, ' + Math.round(Math.abs(st.at)) + ' mm round from the tip';
+  $('stbl').tBodies[0].innerHTML = D.stands.map(st => '<tr><td>' + esc(st.id + ' ' + st.name.toLowerCase()) + '</td><td>' + esc(holds(st)) + '</td><td>' + Math.round(st.height) + ' mm</td><td>' + fmtKg(st.mass) + '</td>' +
+    '<td class="' + (st.steep > S.maxTilt + 0.5 ? 'bad' : '') + '">' + st.steep.toFixed(0) + '° from vertical</td><td>' + pct(st.share) + ', ' + fmtKg(Math.max(0, Math.min(1, st.share)) * mR) + '</td>' +
+    '<td>' + (dl ? '<button data-stand="' + esc(st.id) + '">STL</button>' : '—') + '</td></tr>').join('');
+  const lines = [];
+  lines.push(D.margin > 0
+    ? 'With each cup fixed to the frame, the racquet and stands act as one piece: their balance point sits <b>' + Math.round(D.margin) + ' mm</b> inside the feet and ' + Math.round(D.comAll[1]) + ' mm up, so it can lean <b>' + D.tipFixed.toFixed(0) + '°</b> before it would tip.'
+    : '<span class="bad">The balance point is outside the feet: lengthen the roots or move the stands.</span>');
+  lines.push(D.marginRest > 0 ? 'Resting loose in the cups it would tip at about ' + D.tipRest.toFixed(0) + '°, so pin or screw each cup to the frame.' : 'Resting loose in the cups it would roll off sideways, so pin or screw each cup to the frame.');
+  lines.push('PETG mass is printed solid at ' + (+S.standDensity).toFixed(2) + ' g/cm³. Branches lean at most ' + Math.max(A.steep, B.steep).toFixed(0) + '° from vertical (your limit is ' + S.maxTilt + '°), printed upright on the root end. STLs are Z-up with the foot centred on the origin.');
+  for (const w of D.warn) lines.push('<span class="bad">' + esc(w.charAt(0).toUpperCase() + w.slice(1)) + '.</span>');
+  $('balNote').innerHTML = lines.join(' ');
+  $('prompt').value = promptText(D);
+  const bf = S.standB != null ? S.standB : B.frac;
+  if (document.activeElement !== $('standB')) $('standB').value = Math.round(bf * 100);
+  $('standB-r').value = Math.round(bf * 100);
+}
+function promptText(D) {
+  const L = (S.length / 1000).toFixed(2).replace(/0$/, '').replace(/\.0?$/, ''), hw = Math.round(res.headWidth / 10) * 10;
+  const words = { cool: 'a matte cool blue-grey', light: 'a matte light grey', blue: 'a matte muted grey-blue', custom: 'a matte solid colour' }[S.colorKey] || 'a matte cool blue-grey';
+  const standH = Math.round(Math.max(...D.stands.map(st => st.height)) / 10) * 10;
+  const finish = { clear: 'clear, glassy translucent PETG', smoke: 'smoked translucent grey PETG', match: 'the same matte recycled plastic as the racquet', black: 'matte black PETG' }[S.standFinish];
+  const lean = S.lean >= 1 ? 'the head raised ' + Math.round(S.lean) + '°' : S.lean <= -1 ? 'the head lowered ' + Math.round(-S.lean) + '°' : 'level';
+  const roll = Math.abs(S.roll) >= 3 ? ', tipped ' + Math.round(Math.abs(S.roll)) + '° off vertical' : '';
+  const head = S.style === 'oval' ? 'a classic oval head' : 'a squared modern tour-style head (flat top, straight sides)';
+  const setting = {
+    room: 'Setting: a tennis racquet stringing room. Behind it, a full-height wall of warm honey-coloured vertical timber slats with dark gaps between them; deep royal-blue carpet on the floor; warm recessed downlights in the ceiling washing the slats. Clean, modern, uncluttered.',
+    studio: 'Setting: a clean gallery or studio space with a seamless warm light-grey floor curving up into the wall.',
+    photo: 'Setting: the room in the attached photo. Keep the photo as it is and set the sculpture into it, standing on the floor where the render puts it, matching the photo\u2019s light direction, colour temperature, perspective and grain.' }[S.setting];
+  const person = S.person ? ' The plain grey mannequin is only a scale reference: replace it with a real person about 1.78 m tall standing beside the sculpture, relaxed, in casual clothes.' : '';
+  return [
+    'Turn the attached 3D render into a photorealistic photograph. Keep the exact composition, camera angle, proportions and position of everything in it; change only materials, light and fine detail so it looks real.',
+    '',
+    'Subject: a ' + L + ' m long sculpture of a tennis racquet with ' + head + ' about ' + hw + ' mm across, a slim bridge across the open throat and an eight-sided handle. It has no strings: the head is an empty frame. It is 3D printed by an industrial robot arm from recycled plastic pellets (mostly LDPE) in ' + words + ' (close to ' + frameHex().toUpperCase() + '), slightly waxy and soft-looking, with tiny darker and lighter recycled flecks through the plastic.',
+    '',
+    'Print texture (important): the whole surface is stacked extruded plastic beads about ' + +(+S.layerH).toFixed(1) + ' mm tall and ' + +(+S.beadW).toFixed(1) + ' mm wide, so it reads as fine, even ribbing, like a coiled pot. The layers run square to the frame all the way round, fanning slightly through the curves of the head and throat, not horizontal. Each bead is rounded, with a soft shadow in the groove between beads. Faint hairline joints show where the ' + res.pieces.length + ' printed segments meet. Not glossy, not smooth, not injection moulded.',
+    '',
+    'How it stands: on its edge with the string bed vertical' + roll + ', ' + lean + ', about ' + Math.round(S.lift / 10) * 10 + ' mm clear of the floor, held by two slender 3D-printed stands about ' + standH + ' mm tall in ' + finish + ' with fine horizontal print layers. Each stand grows like a small tree: a short trunk on four low roots, splitting into branches that end in small cups cradling the frame, one under the handle and one under the head.',
+    '',
+    setting + person,
+    '',
+    'Light and camera: soft overhead light, gentle shadows on the floor under the racquet and stands, realistic exposure, ' + Math.round(S.lens) + ' mm lens at about eye height, natural depth of field, high-end architectural and product photography.',
+    '',
+    'Avoid: strings, logos, text, branding, glossy or chrome plastic, a wooden or metal racquet, smooth surfaces without layer lines, extra stands or props, warped proportions, a CGI or toy-like look.'
+  ].join('\n');
 }
 
 const labelsEl = $('labels');
@@ -362,9 +706,10 @@ function placeLabels() {
     L.el.style.left = ((v3.x + 1) / 2 * w) + 'px'; L.el.style.top = ((1 - v3.y) / 2 * h) + 'px';
   }
 }
-function resize() { const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix(); }
+function resize() { const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix(); fitBg(camera.aspect); }
 const ro = new ResizeObserver(resize); ro.observe(stage);
 (function loop() { controls.update(); renderer.render(scene, camera); placeLabels(); requestAnimationFrame(loop); })();
+if (/[?&]debug\b/.test(location.search)) window.__rq = { camera, controls, scene, get disp() { return disp; }, png: () => renderPng() };
 
 /* ---------- UI ---------- */
 function syncInputs() {
@@ -385,8 +730,20 @@ function syncInputs() {
     : 'Held at this width. In proportion it would be ' + nat + ' mm.';
   $('hwLock').setAttribute('aria-pressed', !held); $('hwLock').textContent = 'Head width follows length: ' + (held ? 'off' : 'on');
   $('scaleLock').setAttribute('aria-pressed', scaleLock); $('scaleLock').textContent = 'Section scales with length: ' + (scaleLock ? 'on' : 'off');
-  for (const v of ['asm', 'bed', 'heat']) $('v-' + v).setAttribute('aria-pressed', view === v);
+  for (const v of ['asm', 'bed', 'heat', 'show']) $('v-' + v).setAttribute('aria-pressed', view === v);
   $('undo').disabled = !hist.length; $('redo').disabled = !fut.length;
+  for (const k of SHOW_NUMS) { const el = $(k); if (el && document.activeElement !== el) el.value = +(+S[k]).toFixed(DEC[k] || 0); const r = $(k + '-r'); if (r) r.value = S[k]; }
+  if (document.activeElement !== $('standA')) $('standA').value = Math.round(S.standA * 100);
+  $('standA-r').value = Math.round(S.standA * 100);
+  const auto = S.standB == null;
+  $('standAuto').setAttribute('aria-pressed', auto); $('standAuto').textContent = 'Head stand at the lowest point: ' + (auto ? 'on' : 'off');
+  $('standBNote').textContent = (auto ? 'Following the hoop\u2019s lowest point. ' : '') + '0 is the tip of the head, \u00b1100 the ends of the hoop at the throat.';
+  for (const b of $('colSeg').children) b.setAttribute('aria-pressed', b.dataset.k === S.colorKey);
+  for (const b of $('finSeg').children) b.setAttribute('aria-pressed', b.dataset.k === S.standFinish);
+  for (const b of $('setSeg').children) b.setAttribute('aria-pressed', b.dataset.k === S.setting);
+  $('colorHex').value = frameHex(); $('colNote').textContent = frameHex().toUpperCase();
+  $('photoRow').hidden = S.setting !== 'photo';
+  $('person').setAttribute('aria-pressed', !!S.person); $('person').textContent = 'Person for scale: ' + (S.person ? 'on' : 'off');
 }
 
 function cutRows() {
@@ -448,8 +805,8 @@ let pend = 0, pendFit = false, pendModel = false;
 function schedule(modelChanged, fit) {
   pendModel = pendModel || modelChanged; pendFit = pendFit || !!fit;
   if (pend) return;
-  if (pendModel) $('busy').style.display = 'block';
-  pend = requestAnimationFrame(() => setTimeout(() => { pend = 0; rebuild(pendFit); pendFit = false; pendModel = false; $('busy').style.display = 'none'; }, 0));
+  if (pendModel) { $('busy').textContent = 'Rebuilding…'; $('busy').style.display = 'block'; }
+  pend = requestAnimationFrame(() => setTimeout(() => { pend = 0; rebuild(pendFit); pendFit = false; pendModel = false; $('busy').style.display = 'none'; $('busy').textContent = 'Rebuilding…'; }, 0));
 }
 function rebuild(fit) {
   res = RC.build(S);
@@ -483,7 +840,62 @@ $('nMinus').addEventListener('click', () => setN(S.nHead - 1));
 $('nPlus').addEventListener('click', () => setN(S.nHead + 1));
 $('p-tilt').addEventListener('click', () => { push(); S.cuts = RC.presetCuts(res.model, S.nHead, 'tilt'); schedule(false); });
 $('p-len').addEventListener('click', () => { push(); S.cuts = RC.presetCuts(res.model, S.nHead, 'length'); schedule(false); });
-for (const v of ['asm', 'bed', 'heat']) $('v-' + v).addEventListener('click', () => { view = v; S.view = v; syncInputs(); draw(false); save(); });
+for (const v of ['asm', 'bed', 'heat', 'show']) $('v-' + v).addEventListener('click', () => {
+  if (view === v) return;
+  if (v === 'show' || view === 'show') $('busy').style.display = 'block';
+  view = v; S.view = v; syncInputs();
+  setTimeout(() => { draw(false); $('busy').style.display = 'none'; save(); }, 20);
+});
+/* display controls */
+const clampEl = (el, v) => Math.max(el.min !== '' ? +el.min : -1e9, Math.min(el.max !== '' ? +el.max : 1e9, v));
+for (const k of SHOW_NUMS) {
+  const el = $(k), r = $(k + '-r');
+  el.addEventListener('focus', () => push());
+  el.addEventListener('change', () => {
+    const v = parseFloat(el.value); if (!isFinite(v)) { syncInputs(); return; }
+    S[k] = clampEl(el, v);
+    if (k === 'lens') { setLens(); syncInputs(); save(); return; }
+    schedule(true);
+  });
+  if (!r) continue;
+  r.addEventListener('pointerdown', () => push()); r.addEventListener('keydown', () => push());
+  r.addEventListener('input', () => { el.value = r.value; S[k] = +r.value; if (POSE_KEYS.includes(k)) livePose(); else if (k === 'lens') setLens(); });
+  r.addEventListener('change', () => { S[k] = +r.value; if (k === 'lens') { save(); return; } schedule(true); });
+}
+const standNum = (id, set) => {
+  const el = $(id), r = $(id + '-r');
+  el.addEventListener('focus', () => push());
+  el.addEventListener('change', () => { const v = parseFloat(el.value); if (!isFinite(v)) { syncInputs(); return; } set(clampEl(el, v) / 100); schedule(true); });
+  r.addEventListener('pointerdown', () => push()); r.addEventListener('keydown', () => push());
+  r.addEventListener('input', () => { el.value = r.value; });
+  r.addEventListener('change', () => { set(+r.value / 100); schedule(true); });
+};
+standNum('standA', v => { S.standA = v; });
+standNum('standB', v => { S.standB = v; });
+$('standAuto').addEventListener('click', () => { push(); S.standB = S.standB == null ? Math.round((disp ? disp.stands[1].frac : 0) * 100) / 100 : null; schedule(true); });
+function segButtons(id, list) { $(id).innerHTML = list.map(o => '<button data-k="' + esc(o.k) + '">' + (o.hex ? '<span class="chip" style="background:' + esc(o.hex) + '"></span>' : '') + esc(o.label) + '</button>').join(''); }
+segButtons('colSeg', COLOURS); segButtons('finSeg', FINISHES); segButtons('setSeg', SETTINGS);
+function lookChanged(refit) { syncInputs(); if (view === 'show') draw(!!refit); save(); }
+$('colSeg').addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; push(); S.colorKey = b.dataset.k; const c = COLOURS.find(o => o.k === S.colorKey); if (c && c.hex) S.colorHex = c.hex; lookChanged(); });
+$('colorHex').addEventListener('focus', () => push());
+$('colorHex').addEventListener('input', e => { S.colorKey = 'custom'; S.colorHex = e.target.value; if (frameMat) frameMat.color.copy(lin(frameHex())); if (view === 'show' && S.standFinish === 'match') draw(false); syncInputs(); if (disp) $('prompt').value = promptText(disp); });
+$('colorHex').addEventListener('change', () => save());
+$('finSeg').addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; push(); S.standFinish = b.dataset.k; lookChanged(); });
+$('setSeg').addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; push(); S.setting = b.dataset.k; lookChanged(); });
+$('person').addEventListener('click', () => { push(); S.person = !S.person; lookChanged(true); });
+$('reframe').addEventListener('click', () => { if (view === 'show' && disp) fitShow(disp.pose.box); });
+$('photo').addEventListener('change', async e => {
+  const f = e.target.files && e.target.files[0]; if (!f) return;
+  try {
+    const bmp = await createImageBitmap(f), k = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    if (photoTex) photoTex.dispose();
+    photoTex = new THREE.CanvasTexture(c); photoTex.encoding = THREE.sRGBEncoding; photoAsp = c.width / c.height; fitBg(camera.aspect);
+    S.setting = 'photo'; lookChanged();
+    $('smsg').textContent = 'Photo loaded. Turn off the person, then orbit and change the lens until the floor sits right.';
+  } catch (err) { $('smsg').textContent = 'Could not open that image.'; }
+});
 $('undo').addEventListener('click', () => { if (!hist.length) return; fut.push(JSON.stringify(S)); S = JSON.parse(hist.pop()); schedule(true, false); });
 $('redo').addEventListener('click', () => { if (!fut.length) return; hist.push(JSON.stringify(S)); S = JSON.parse(fut.pop()); schedule(true, false); });
 $('reset').addEventListener('click', () => { push(); const v = S.view; S = defaults(); S.view = v; scaleLock = true; schedule(true, true); });
@@ -543,6 +955,44 @@ $('dlZip').addEventListener('click', () => {
   saveFile('racquet_' + tag() + '.zip', new Blob([zip]));
 });
 
+/* display exports: render, stands, posed racquet */
+function renderPng() {
+  const w0 = Math.max(1, stage.clientWidth), h0 = Math.max(1, stage.clientHeight), W = 2400, H = Math.round(W * h0 / w0), pr = renderer.getPixelRatio();
+  labelsEl.style.visibility = 'hidden';
+  renderer.setPixelRatio(1); renderer.setSize(W, H, false); renderer.render(scene, camera);
+  const url = renderer.domElement.toDataURL('image/png');
+  renderer.setPixelRatio(pr); resize(); labelsEl.style.visibility = '';
+  const b = atob(url.split(',')[1]), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+  return new Blob([a], { type: 'image/png' });
+}
+const smsg = t => { $('smsg').textContent = t; };
+async function saveShow(name, data) {
+  if (!dl) return;
+  try { await dl.save({ filename: name, data }); smsg('Saved ' + name + '.'); }
+  catch (e) { smsg(e && e.code === 'declined' ? 'Download cancelled.' : 'Could not save ' + name + (e && e.code ? ' (' + e.code + ')' : '') + '.'); }
+}
+const standStl = st => RC.stlBinary([RC.transformMesh(st.mesh, (x, y, z) => [x - st.F[0], y, z - st.F[2]])]);
+$('dlPng').addEventListener('click', () => saveShow('racquet_' + tag() + '_render.png', renderPng()));
+$('copyPng').addEventListener('click', async () => {
+  try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': renderPng() })]); smsg('Render copied. Paste it into the image generator with the prompt.'); }
+  catch (e) { smsg('The browser blocked copying the image' + (dl ? ': use Save render instead.' : '.')); }
+});
+$('copyPrompt').addEventListener('click', async () => { try { await navigator.clipboard.writeText($('prompt').value); smsg('Prompt copied.'); } catch (e) { $('prompt').select(); smsg('Copy was blocked: the prompt is selected, so copy it by hand.'); } });
+$('stbl').addEventListener('click', e => {
+  const b = e.target.closest('[data-stand]'); if (!b || !disp) return;
+  const st = disp.stands.find(q => q.id === b.dataset.stand);
+  saveShow('racquet_' + tag() + '_stand_' + st.id + '.stl', new Blob([standStl(st)]));
+});
+$('dlStands').addEventListener('click', () => {
+  if (!disp) return;
+  const files = {}, enc = t => fflate.strToU8(t), D = disp;
+  for (const st of D.stands) files['stand_' + st.id + (st.id === 'A' ? '_handle' : '_head') + '.stl'] = standStl(st);
+  files['racquet_on_stands.stl'] = RC.stlBinary([...res.pieces.map(p => RC.transformMesh(p.mesh, D.pose.apply)), ...D.stands.map(st => st.mesh)]);
+  files['prompt.txt'] = enc($('prompt').value + '\n');
+  files['settings.json'] = enc(JSON.stringify(Object.assign({}, S, { view: undefined }), null, 2));
+  saveShow('racquet_' + tag() + '_display.zip', new Blob([fflate.zipSync(files, { level: 6 })]));
+});
+
 function start(d) {
   S = load(d); view = S.view || 'asm';
   rebuild(true);
@@ -551,7 +1001,7 @@ function start(d) {
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
 (async () => {
   try { dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null; } catch (e) { dl = null; }
-  if (dl) { $('dlZip').hidden = false; $('dlCsv').hidden = false; table(); }
+  if (dl) { for (const id of ['dlZip', 'dlCsv', 'dlPng', 'dlStands']) $(id).hidden = false; table(); if (view === 'show' && disp) showPanel(disp); }
 })();
 }
 </script>
